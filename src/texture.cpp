@@ -297,10 +297,13 @@ static LPDIRECT3DTEXTURE9 BuildTexture(IDirect3DDevice9* dev, const std::wstring
     // drawing agree.
     bool outlined = !pixelFilled && g_cfg.outlineRaster;
     if (outlined) {
-        // MAT2 holds FIXED values, and FIXED 1.0 is 0x00010000, not 1. A literal 1 here is
-        // a matrix that squeezes the glyph to nothing, and GetGlyphOutline then fails - which
-        // is what made the outline path fall back to GDI without a word.
-        static const MAT2 kIdentity = { { 0x00010000, 0 }, { 0, 0x00010000 } };
+        // MAT2 holds four FIXED values. A FIXED is { WORD fract; short value; }, i.e. a
+        // 16.16 number split into two 16-bit fields - not one 32-bit 0x00010000 literal.
+        // The old braced initializer truncated that literal to zero, so the matrix was zero
+        // and GetGlyphOutline failed (falling back to GDI silently). Spell out both halves:
+        // value = 1, fract = 0 is 1.0.
+        static const FIXED kFixedOne = { 0, 1 };
+        static const MAT2 kIdentity = { kFixedOne, { 0, 0 }, { 0, 0 }, kFixedOne };
         TEXTMETRICW tm = {};
         ::GetTextMetricsW(dc, &tm);
         const int baseline = 2 + (int)tm.tmAscent;
