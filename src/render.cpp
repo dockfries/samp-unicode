@@ -1,34 +1,31 @@
 // ---------------------------------------------------------------------------
 // render.cpp - vtable hooks on Present / BeginScene / EndScene / Reset + quad rendering
 
-
-
 // Render state sequence, vertex format and blend mode for the text quads.
 // ---------------------------------------------------------------------------
 #include "common.h"
 #include "gametext_styles.h"
 #include <cstdio>
 
-
 // Incremented once per rendered frame, see the declaration in common.h.
 
 IDirect3DDevice9* g_device = nullptr;
 
 // State needed to put the device vtable back when the plugin unloads.
-static void** g_vtSlots      = nullptr;
-static void*  g_prevReset    = nullptr;
-bool          g_overlayReady = false;   // the frame hook (Present or EndScene) is live
+static void** g_vtSlots = nullptr;
+static void* g_prevReset = nullptr;
+bool g_overlayReady = false;   // the frame hook (Present or EndScene) is live
 
-static std::vector<DrawItem>     g_items;
+static std::vector<DrawItem> g_items;
 
 // Enough for every TextDraw of a busy HUD drawn per character, the chat, the labels and the
 // overlay in one frame. Reaching it is a bug, not a budget: the cap is only here so a runaway
 // text source cannot allocate without bound.
 constexpr size_t kMaxDrawItems = 8192;
-static bool       g_verboseCapWarned = false;
-static std::deque<GameTextItem>  g_gametexts;
-static CRITICAL_SECTION          g_listCs;
-static std::atomic<bool>         g_listCsInit{ false };
+static bool g_verboseCapWarned = false;
+static std::deque<GameTextItem> g_gametexts;
+static CRITICAL_SECTION g_listCs;
+static std::atomic<bool> g_listCsInit{ false };
 
 int GameTextStyleCount() { return kGtStyleCount; }
 
@@ -36,12 +33,11 @@ int GameTextStyleCount() { return kGtStyleCount; }
 typedef HRESULT(__stdcall* Present_t)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
 typedef HRESULT(__stdcall* BeginScene_t)(IDirect3DDevice9*);
 typedef HRESULT(__stdcall* Reset_t)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
-static Present_t    g_origPresent    = nullptr;
-static void*        g_prevPresent    = nullptr;
+static Present_t g_origPresent = nullptr;
+static void* g_prevPresent = nullptr;
 static BeginScene_t g_origBeginScene = nullptr;
-static void*        g_prevBeginScene = nullptr;
-static Reset_t      g_origReset      = nullptr;
-
+static void* g_prevBeginScene = nullptr;
+static Reset_t g_origReset = nullptr;
 
 // Vertex format: D3DFVF_XYZRHW|D3DFVF_DIFFUSE|D3DFVF_TEX1 = 0x144
 struct TLVertex {
@@ -56,7 +52,10 @@ static void ListLock()
 {
     // std::call_once: two threads can arrive here at the same time during startup.
     static std::once_flag once;
-    std::call_once(once, [] { ::InitializeCriticalSection(&g_listCs); g_listCsInit = true; });
+    std::call_once(once, [] {
+        ::InitializeCriticalSection(&g_listCs);
+        g_listCsInit = true;
+    });
     ::EnterCriticalSection(&g_listCs);
 }
 static void ListUnlock() { ::LeaveCriticalSection(&g_listCs); }
@@ -83,7 +82,6 @@ void PushDrawItem(const DrawItem& item)
     ListUnlock();
 }
 
-
 // True when this exact string is one we already draw from the GameText path. The
 // client feeds its GameText through a TextDraw as well, so without this the same
 // message is drawn twice: once by the GameText layout and once by the TextDraw
@@ -92,9 +90,13 @@ void PushDrawItem(const DrawItem& item)
 // title into a TextDraw, which our TextDraw hook then draws a second time at almost
 // the same place - the doubled "menu" title. Positions are remembered here (in
 // pixels, same space the TextDraw hook works in) so that copy can be skipped.
-struct MenuNote { float x, y; int px; DWORD tick; };
+struct MenuNote {
+    float x, y;
+    int px;
+    DWORD tick;
+};
 static MenuNote g_menuNotes[32];
-static int      g_menuNoteCount = 0;
+static int g_menuNoteCount = 0;
 
 void NoteMenuDraw(float x, float y, int px)
 {
@@ -115,7 +117,7 @@ void NoteMenuDraw(float x, float y, int px)
 // The menu title's text, so the client's TextDraw copy of it can be dropped before the
 // position note exists (see MenuNoteTitle). One menu at a time, so one entry is enough.
 static std::wstring g_menuTitleText;
-static DWORD        g_menuTitleTick = 0;
+static DWORD g_menuTitleTick = 0;
 
 void NoteMenuTitle(const std::wstring& text)
 {
@@ -131,8 +133,7 @@ bool IsMenuTitleText(const std::wstring& text)
     if (text.empty()) return false;
     bool hit = false;
     ListLock();
-    if (!g_menuTitleText.empty() && g_menuTitleText == text &&
-        (::GetTickCount() - g_menuTitleTick) <= 500) {
+    if (!g_menuTitleText.empty() && g_menuTitleText == text && (::GetTickCount() - g_menuTitleTick) <= 500) {
         hit = true;
     }
     ListUnlock();
@@ -149,7 +150,10 @@ bool IsMenuDuplicate(float x, float y, int px)
         if (now - n.tick > 500) continue;
         if (px != n.px) continue;
         const float dx = x - n.x, dy = y - n.y;
-        if (dx > -8.0f && dx < 8.0f && dy > -26.0f && dy < 26.0f) { hit = true; break; }
+        if (dx > -8.0f && dx < 8.0f && dy > -26.0f && dy < 26.0f) {
+            hit = true;
+            break;
+        }
     }
     ListUnlock();
     return hit;
@@ -160,7 +164,10 @@ bool IsGameTextText(const std::wstring& s)
     bool hit = false;
     ListLock();
     for (size_t i = 0; i < g_gametexts.size(); i++) {
-        if (g_gametexts[i].text == s) { hit = true; break; }
+        if (g_gametexts[i].text == s) {
+            hit = true;
+            break;
+        }
     }
     ListUnlock();
     return hit;
@@ -175,7 +182,6 @@ void ClearGameTextAll()
     g_gametexts.clear();
     ListUnlock();
 }
-
 
 void PushGameText(const std::wstring& text, int style, int timeMs)
 {
@@ -206,7 +212,7 @@ void PushGameText(const std::wstring& text, int style, int timeMs)
 // frame's world geometry with our 2D FVF and no shader. A D3DSBT_ALL state block
 // captures everything and restores it in one call.
 static IDirect3DStateBlock9* g_stateBlock = nullptr;
-static IDirect3DDevice9*     g_stateBlockDev = nullptr;
+static IDirect3DDevice9* g_stateBlockDev = nullptr;
 
 static bool StateBlockCapture(IDirect3DDevice9* dev)
 {
@@ -214,9 +220,7 @@ static bool StateBlockCapture(IDirect3DDevice9* dev)
         // Recreated whenever it is missing, which is also what happens after a
         // Reset (see DropStateBlock): a block captured for the previous backbuffer
         // holds the old viewport and restoring it distorts the frame.
-        if (g_stateBlockDev != dev) {
-            g_stateBlockDev = dev;
-        }
+        if (g_stateBlockDev != dev) { g_stateBlockDev = dev; }
         if (FAILED(dev->CreateStateBlock(D3DSBT_ALL, &g_stateBlock))) {
             g_stateBlock = nullptr;
             g_stateBlockDev = nullptr;
@@ -235,7 +239,10 @@ static void StateBlockApply()
 // Drop the cached block so the next frame builds one for the new backbuffer.
 static void DropStateBlock()
 {
-    if (g_stateBlock) { g_stateBlock->Release(); g_stateBlock = nullptr; }
+    if (g_stateBlock) {
+        g_stateBlock->Release();
+        g_stateBlock = nullptr;
+    }
     g_stateBlockDev = nullptr;
 }
 
@@ -254,12 +261,12 @@ static void DropStateBlock()
 // is allowed, StretchRect into it is not.
 // ---------------------------------------------------------------------------
 static IDirect3DSurface9* g_bgResolve = nullptr;   // non-MSAA render target (capture)
-static IDirect3DSurface9* g_bgSys     = nullptr;   // system memory copy
-static IDirect3DTexture9* g_bgTex     = nullptr;   // sampled when restoring
-static int       g_bgW = 0, g_bgH = 0;
+static IDirect3DSurface9* g_bgSys = nullptr;       // system memory copy
+static IDirect3DTexture9* g_bgTex = nullptr;       // sampled when restoring
+static int g_bgW = 0, g_bgH = 0;
 static D3DFORMAT g_bgFmt = D3DFMT_UNKNOWN;
-static RECT      g_bgRect = { 0, 0, 0, 0 };
-static bool      g_bgValid = false;
+static RECT g_bgRect = { 0, 0, 0, 0 };
+static bool g_bgValid = false;
 
 // Set by the menu path every time it draws a line, consumed at Present. MenuWindowActive()
 // keeps a 3 s window after the last CMenu::Show, which is fine for "is a menu open" but
@@ -268,10 +275,7 @@ static std::atomic<long> g_menuDraws{ 0 };
 
 void NoteMenuFrame() { g_menuDraws.fetch_add(1, std::memory_order_relaxed); }
 
-bool MenuDrawnThisFrame()
-{
-    return g_menuDraws.exchange(0, std::memory_order_relaxed) > 0;
-}
+bool MenuDrawnThisFrame() { return g_menuDraws.exchange(0, std::memory_order_relaxed) > 0; }
 
 // True when the frame that is currently on screen was drawn by the menu. BeginScene
 // runs before the game draws, so this is how the overlay knows the pixels behind the
@@ -280,9 +284,18 @@ static bool g_menuFramePrev = false;
 
 static void BgDrop()
 {
-    if (g_bgResolve) { g_bgResolve->Release(); g_bgResolve = nullptr; }
-    if (g_bgSys)     { g_bgSys->Release();     g_bgSys = nullptr; }
-    if (g_bgTex)     { g_bgTex->Release();     g_bgTex = nullptr; }
+    if (g_bgResolve) {
+        g_bgResolve->Release();
+        g_bgResolve = nullptr;
+    }
+    if (g_bgSys) {
+        g_bgSys->Release();
+        g_bgSys = nullptr;
+    }
+    if (g_bgTex) {
+        g_bgTex->Release();
+        g_bgTex = nullptr;
+    }
     g_bgW = g_bgH = 0;
     g_bgFmt = D3DFMT_UNKNOWN;
     g_bgRect = RECT{ 0, 0, 0, 0 };
@@ -291,17 +304,14 @@ static void BgDrop()
 
 static bool BgEnsure(IDirect3DDevice9* dev, int w, int h, D3DFORMAT fmt)
 {
-    if (g_bgResolve && g_bgSys && g_bgTex && w <= g_bgW && h <= g_bgH && g_bgFmt == fmt)
-        return true;
+    if (g_bgResolve && g_bgSys && g_bgTex && w <= g_bgW && h <= g_bgH && g_bgFmt == fmt) return true;
 
     BgDrop();
-    if (FAILED(dev->CreateRenderTarget((UINT)w, (UINT)h, fmt, D3DMULTISAMPLE_NONE, 0,
-                                       FALSE, &g_bgResolve, nullptr))) {
+    if (FAILED(dev->CreateRenderTarget((UINT)w, (UINT)h, fmt, D3DMULTISAMPLE_NONE, 0, FALSE, &g_bgResolve, nullptr))) {
         BgDrop();
         return false;
     }
-    if (FAILED(dev->CreateOffscreenPlainSurface((UINT)w, (UINT)h, fmt, D3DPOOL_SYSTEMMEM,
-                                                &g_bgSys, nullptr))) {
+    if (FAILED(dev->CreateOffscreenPlainSurface((UINT)w, (UINT)h, fmt, D3DPOOL_SYSTEMMEM, &g_bgSys, nullptr))) {
         BgDrop();
         return false;
     }
@@ -322,7 +332,10 @@ static bool BgCapture(IDirect3DDevice9* dev, const RECT& r)
     if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return false;
 
     D3DSURFACE_DESC rd = {};
-    if (FAILED(rt->GetDesc(&rd)) || !rd.Width) { rt->Release(); return false; }
+    if (FAILED(rt->GetDesc(&rd)) || !rd.Width) {
+        rt->Release();
+        return false;
+    }
 
     // Stay inside the target: text can sit partly off screen, and a rectangle that
     // crosses the edge makes StretchRect fail with no copy at all.
@@ -334,7 +347,10 @@ static bool BgCapture(IDirect3DDevice9* dev, const RECT& r)
 
     const int w = c.right - c.left;
     const int h = c.bottom - c.top;
-    if (w <= 0 || h <= 0) { rt->Release(); return false; }
+    if (w <= 0 || h <= 0) {
+        rt->Release();
+        return false;
+    }
 
     if (!BgEnsure(dev, w, h, rd.Format)) {
         rt->Release();
@@ -354,8 +370,8 @@ static bool BgCapture(IDirect3DDevice9* dev, const RECT& r)
         static bool onceErr = false;
         if (!onceErr) {
             onceErr = true;
-            LogW(L"background copy failed (%08X) %dx%d at %ld,%ld (msaa=%d fmt=%d)",
-                 (unsigned)hr, w, h, c.left, c.top, (int)rd.MultiSampleType, (int)rd.Format);
+            LogW(L"background copy failed (%08X) %dx%d at %ld,%ld (msaa=%d fmt=%d)", (unsigned)hr, w, h, c.left, c.top,
+                 (int)rd.MultiSampleType, (int)rd.Format);
         }
         return false;
     }
@@ -376,7 +392,10 @@ static void BgErase(IDirect3DDevice9* dev)
     tex->Release();
     if (FAILED(hr)) {
         static bool onceUpd = false;
-        if (!onceUpd) { onceUpd = true; LogW(L"background restore failed (%08X)", (unsigned)hr); }
+        if (!onceUpd) {
+            onceUpd = true;
+            LogW(L"background restore failed (%08X)", (unsigned)hr);
+        }
         return;
     }
 
@@ -389,9 +408,9 @@ static void BgErase(IDirect3DDevice9* dev)
     const float v1 = g_bgH > 0 ? (float)(g_bgRect.bottom - g_bgRect.top) / (float)g_bgH : 1.0f;
     const TLVertex v[4] = {
         { x0, y0, 0.0f, 1.0f, 0xFFFFFFFF, 0.0f, 0.0f },
-        { x1, y0, 0.0f, 1.0f, 0xFFFFFFFF, u1,   0.0f },
-        { x1, y1, 0.0f, 1.0f, 0xFFFFFFFF, u1,   v1   },
-        { x0, y1, 0.0f, 1.0f, 0xFFFFFFFF, 0.0f, v1   },
+        { x1, y0, 0.0f, 1.0f, 0xFFFFFFFF, u1, 0.0f },
+        { x1, y1, 0.0f, 1.0f, 0xFFFFFFFF, u1, v1 },
+        { x0, y1, 0.0f, 1.0f, 0xFFFFFFFF, 0.0f, v1 },
     };
     dev->SetTexture(0, g_bgTex);
     dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
@@ -432,7 +451,8 @@ static void SetupState(IDirect3DDevice9* dev)
     // texture that it clears to zero - alpha included - and blits with SRCALPHA, so a run
     // drawn there with a mask that excludes alpha would land in the texture and come out
     // invisible. The mask is inherited state, so it is set rather than assumed.
-dev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALPHA | D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
+    dev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALPHA | D3DCOLORWRITEENABLE_RED |
+                                                    D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
     dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
 
     dev->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
@@ -466,8 +486,16 @@ static int g_stretchH = 480;
 // GTA's own scaling: SCREEN_STRETCH_X divides by 640 and SCREEN_STRETCH_Y by 448
 // (gta-reversed source/game_sa/common.h DEFAULT_SCREEN_WIDTH/HEIGHT) and neither is bounded -
 // the field is a byte, so 255 really is 1020 px at 2560 wide, and that is what the client draws.
-static int StretchX(int n) { const int v = (int)((float)n * (float)g_stretchW / 640.0f + 0.5f); return v < 1 ? 1 : v; }
-static int StretchY(int n) { const int v = (int)((float)n * (float)g_stretchH / 448.0f + 0.5f); return v < 1 ? 1 : v; }
+static int StretchX(int n)
+{
+    const int v = (int)((float)n * (float)g_stretchW / 640.0f + 0.5f);
+    return v < 1 ? 1 : v;
+}
+static int StretchY(int n)
+{
+    const int v = (int)((float)n * (float)g_stretchH / 448.0f + 0.5f);
+    return v < 1 ? 1 : v;
+}
 
 static void DrawOneItem(IDirect3DDevice9* dev, const DrawItem& it, bool bodyPass)
 {
@@ -482,11 +510,16 @@ static void DrawOneItem(IDirect3DDevice9* dev, const DrawItem& it, bool bodyPass
             const float sz = (float)it.px;
             const D3DCOLOR col = (it.color & 0xFF000000u) | 0x00FFFFFFu;   // white, text alpha
             TLVertex v[6];
-            const TLVertex a = { it.x,      it.y,      0.0f, 1.0f, col, 0.0f, 0.0f };
-            const TLVertex b = { it.x + sz, it.y,      0.0f, 1.0f, col, 1.0f, 0.0f };
+            const TLVertex a = { it.x, it.y, 0.0f, 1.0f, col, 0.0f, 0.0f };
+            const TLVertex b = { it.x + sz, it.y, 0.0f, 1.0f, col, 1.0f, 0.0f };
             const TLVertex c = { it.x + sz, it.y + sz, 0.0f, 1.0f, col, 1.0f, 1.0f };
-            const TLVertex d = { it.x,      it.y + sz, 0.0f, 1.0f, col, 0.0f, 1.0f };
-            v[0] = a; v[1] = b; v[2] = c; v[3] = a; v[4] = c; v[5] = d;
+            const TLVertex d = { it.x, it.y + sz, 0.0f, 1.0f, col, 0.0f, 1.0f };
+            v[0] = a;
+            v[1] = b;
+            v[2] = c;
+            v[3] = a;
+            v[4] = c;
+            v[5] = d;
             dev->SetTexture(0, sym);
             dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 2, v, sizeof(TLVertex));
             return;
@@ -499,10 +532,11 @@ static void DrawOneItem(IDirect3DDevice9* dev, const DrawItem& it, bool bodyPass
     LPDIRECT3DTEXTURE9 tex = GetTextTexture(dev, it.text, it.px, it.fontId, &w, &h);
     if (!tex) return;
 
-    float qw = (float)w * it.scaleX;      // letterWidth stretch
-    float x  = it.x;
-    if (it.right)       x -= qw;
-    else if (it.center) x -= qw * 0.5f;
+    float qw = (float)w * it.scaleX;   // letterWidth stretch
+    float x = it.x;
+    if (it.right) x -= qw;
+    else if (it.center)
+        x -= qw * 0.5f;
     float y = it.y;
 
     // A scaled run cannot be point sampled: nearest neighbour copies whole glyph columns, which
@@ -530,12 +564,16 @@ static void DrawOneItem(IDirect3DDevice9* dev, const DrawItem& it, bool bodyPass
     verts.reserve(6 * (size_t)(1 + (size_t)outlineQuads * 8));
 
     auto quad = [&verts](float qx, float qy, float qw2, float qh2, D3DCOLOR col) {
-        const TLVertex a = { qx,        qy,        0.0f, 1.0f, col, 0.0f, 0.0f };
-        const TLVertex b = { qx + qw2,  qy,        0.0f, 1.0f, col, 1.0f, 0.0f };
-        const TLVertex c = { qx + qw2,  qy + qh2,  0.0f, 1.0f, col, 1.0f, 1.0f };
-        const TLVertex d = { qx,        qy + qh2,  0.0f, 1.0f, col, 0.0f, 1.0f };
-        verts.push_back(a); verts.push_back(b); verts.push_back(c);
-        verts.push_back(a); verts.push_back(c); verts.push_back(d);
+        const TLVertex a = { qx, qy, 0.0f, 1.0f, col, 0.0f, 0.0f };
+        const TLVertex b = { qx + qw2, qy, 0.0f, 1.0f, col, 1.0f, 0.0f };
+        const TLVertex c = { qx + qw2, qy + qh2, 0.0f, 1.0f, col, 1.0f, 1.0f };
+        const TLVertex d = { qx, qy + qh2, 0.0f, 1.0f, col, 0.0f, 1.0f };
+        verts.push_back(a);
+        verts.push_back(b);
+        verts.push_back(c);
+        verts.push_back(a);
+        verts.push_back(c);
+        verts.push_back(d);
     };
 
     // SA-MP stores outline/shadow as sizes, not flags: draw that many rings /
@@ -584,8 +622,7 @@ static void DrawOneItem(IDirect3DDevice9* dev, const DrawItem& it, bool bodyPass
             const int ox = it.stretchOutline ? StretchX(it.outlineSize) : it.outlineSize;
             const int oy = it.stretchOutline ? StretchY(it.outlineSize) : it.outlineSize;
             for (int i = 0; i < 8; i++)
-                quad(x + (float)(kDirs[i][0] * ox), y + (float)(kDirs[i][1] * oy), qw,
-                     (float)h, it.color2);
+                quad(x + (float)(kDirs[i][0] * ox), y + (float)(kDirs[i][1] * oy), qw, (float)h, it.color2);
         }
         // Client text is not ringed: the client paints its shadow as the same line copied
         // a few pixels around, and those offsets are not a ring. Four copies in a cross up
@@ -596,16 +633,14 @@ static void DrawOneItem(IDirect3DDevice9* dev, const DrawItem& it, bool bodyPass
         // dialog title or a button caption (the client draws that as a translucent black
         // pass, and this replaces the pass we dropped).
         if (it.shadowCopies == 1) {
-            quad(x + (float)g_cfg.shadowOffsetX, y + (float)g_cfg.shadowOffsetY, qw, (float)h,
-                 it.color2);
+            quad(x + (float)g_cfg.shadowOffsetX, y + (float)g_cfg.shadowOffsetY, qw, (float)h, it.color2);
         } else if (it.shadowCopies > 0) {
             static const int kCross[4][2] = { { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } };
-            static const int kWide[8][2]  = { { 0, -2 }, { -1, -1 }, { 1, -1 }, { 0, 2 },
-                                              { -1, 1 }, { 1, 1 },  { -2, 0 }, { 2, 0 } };
+            static const int kWide[8][2] = { { 0, -2 }, { -1, -1 }, { 1, -1 }, { 0, 2 },
+                                             { -1, 1 }, { 1, 1 },   { -2, 0 }, { 2, 0 } };
             const int n = (it.shadowCopies >= 8) ? 8 : 4;
             const int (*off)[2] = (it.shadowCopies >= 8) ? kWide : kCross;
-            for (int i = 0; i < n; i++)
-                quad(x + (float)off[i][0], y + (float)off[i][1], qw, (float)h, it.color2);
+            for (int i = 0; i < n; i++) quad(x + (float)off[i][0], y + (float)off[i][1], qw, (float)h, it.color2);
         }
     } else {
         // The client's own UI text forces its body opaque: color | 0xff000000 in
@@ -631,8 +666,8 @@ static void SafeDrawItem(IDirect3DDevice9* dev, const DrawItem& it, bool bodyPas
         static bool once = false;
         if (!once) {
             once = true;
-            LogW(L"draw item threw: pass=%d px=%d outline=%d shadow=%d '%s'",
-                 (int)bodyPass, it.px, it.outlineSize, it.shadowSize, it.text.c_str());
+            LogW(L"draw item threw: pass=%d px=%d outline=%d shadow=%d '%s'", (int)bodyPass, it.px, it.outlineSize,
+                 it.shadowSize, it.text.c_str());
         }
     }
 }
@@ -678,7 +713,6 @@ static float FadeAlpha(DWORD elapsed, DWORD total, bool fadeOut)
 // game itself uses: CTimer::m_UserPause and CTimer::m_CodePause.
 static DWORD g_lastFrameTick = 0;
 
-
 static bool IsGamePaused()
 {
     const volatile BYTE* userPause = (const volatile BYTE*)0x00B7CB48;
@@ -691,14 +725,14 @@ static bool IsGamePaused()
 // draws it before the panel, and the panel is translucent, so the text shows
 // through exactly like the client's own GameText does. The caller holds the list
 // lock.
-static void BuildGameTextLayer(std::vector<DrawItem>& gts, RECT& gtRect, bool& gtRectValid,
-                               DWORD now, int screenW, int screenH, bool underPanel)
+static void BuildGameTextLayer(std::vector<DrawItem>& gts, RECT& gtRect, bool& gtRectValid, DWORD now, int screenW,
+                               int screenH, bool underPanel)
 {
     const bool scoreboardUp = ScoreboardUp();   // one read per frame, not per item
     for (size_t i = 0; i < g_gametexts.size();) {
         GameTextItem& gt = g_gametexts[i];
-        DWORD elapsed   = now - gt.start;
-        bool  permanent = (gt.timeMs <= 0);
+        DWORD elapsed = now - gt.start;
+        bool permanent = (gt.timeMs <= 0);
         if (!permanent && elapsed >= (DWORD)gt.timeMs) {
             g_gametexts.erase(g_gametexts.begin() + i);
             continue;
@@ -720,12 +754,12 @@ static void BuildGameTextLayer(std::vector<DrawItem>& gts, RECT& gtRect, bool& g
         // Same scale unit as a TextDraw letter height, so the two paths agree
         // when size_divisor is tuned; gameTextScale nudges GameText on its own.
         int px = (int)(st.letterH * (float)screenH / g_cfg.sizeDivisor * g_cfg.gameTextScale + 0.5f);
-        if (px < 6)   px = 6;
+        if (px < 6) px = 6;
         if (px > 200) px = 200;
 
         DWORD total = permanent ? 0 : (DWORD)gt.timeMs;
-        float fade  = FadeAlpha(elapsed, total, g_cfg.gameTextFadeOut);
-        BYTE  alpha = (BYTE)(fade * 255.0f + 0.5f);
+        float fade = FadeAlpha(elapsed, total, g_cfg.gameTextFadeOut);
+        BYTE alpha = (BYTE)(fade * 255.0f + 0.5f);
 
         // GameText carries the same colour codes as a TextDraw (~r~, {RRGGBB})
         // and ~n~ line breaks, so it needs the same run splitting; the base
@@ -734,7 +768,9 @@ static void BuildGameTextLayer(std::vector<DrawItem>& gts, RECT& gtRect, bool& g
         // for ~]~, which the GameText reference documents but the client ignores).
         std::vector<TextRun> runs = ParseColorRuns(gt.text, st.color, g_cfg.braceColors);
 
-        struct GtLine { std::vector<TextRun> runs; };
+        struct GtLine {
+            std::vector<TextRun> runs;
+        };
         std::vector<GtLine> lines(1);
         for (size_t r = 0; r < runs.size(); r++) {
             std::vector<std::wstring> parts = SplitLines(runs[r].text);
@@ -744,12 +780,18 @@ static void BuildGameTextLayer(std::vector<DrawItem>& gts, RECT& gtRect, bool& g
             }
         }
 
-        float y     = st.y * (float)screenH / 448.0f + g_cfg.baselineOffset;
-        int   lineH = MeasureLineHeight(px, st.font);
+        float y = st.y * (float)screenH / 448.0f + g_cfg.baselineOffset;
+        int lineH = MeasureLineHeight(px, st.font);
 
         // Split by face as well: st.font is the TextDrawFont face the fix uses
         // for this style, and CJK falls back to the display font.
-        struct Piece { std::wstring text; D3DCOLOR color; int font; int width; int symbol; };
+        struct Piece {
+            std::wstring text;
+            D3DCOLOR color;
+            int font;
+            int width;
+            int symbol;
+        };
 
         for (size_t li = 0; li < lines.size(); li++) {
             std::vector<TextRun>& line = lines[li].runs;
@@ -766,28 +808,29 @@ static void BuildGameTextLayer(std::vector<DrawItem>& gts, RECT& gtRect, bool& g
             }
 
             float x = st.x * (float)screenW / 640.0f;
-            if (st.align == 2)      x -= (float)lineW;
-            else if (st.align == 1) x -= (float)lineW * 0.5f;
+            if (st.align == 2) x -= (float)lineW;
+            else if (st.align == 1)
+                x -= (float)lineW * 0.5f;
 
             for (size_t k = 0; k < pieces.size(); k++) {
                 DrawItem it;
-                it.text   = pieces[k].text;
-                it.x      = x;
-                it.y      = y;
-                it.px     = px;
+                it.text = pieces[k].text;
+                it.x = x;
+                it.y = y;
+                it.px = px;
                 it.fontId = pieces[k].font;
-                it.color  = (pieces[k].color & 0x00FFFFFFu) | ((DWORD)alpha << 24);
+                it.color = (pieces[k].color & 0x00FFFFFFu) | ((DWORD)alpha << 24);
                 it.color2 = ((DWORD)alpha << 24) | 0x00000000u;
                 it.shadowColor = ((DWORD)alpha << 24);   // the shadow fades with the text
                 it.outlineSize = st.outline;
-                it.shadowSize  = 0;
+                it.shadowSize = 0;
                 if (pieces[k].symbol) {
                     // Same square and vertical offset the client uses for its own
                     // button sprites; the Unicode arrow stays as the fallback.
-                    it.sprite      = pieces[k].symbol;
-                    it.text        = ArrowFallback(pieces[k].symbol);
-                    it.px          = pieces[k].width;
-                    it.y           = y + (float)SymbolOffsetPx(px);
+                    it.sprite = pieces[k].symbol;
+                    it.text = ArrowFallback(pieces[k].symbol);
+                    it.px = pieces[k].width;
+                    it.y = y + (float)SymbolOffsetPx(px);
                     it.outlineSize = 0;
                 }
                 gts.push_back(it);
@@ -800,9 +843,9 @@ static void BuildGameTextLayer(std::vector<DrawItem>& gts, RECT& gtRect, bool& g
                         gtRect = RECT{ (LONG)x0, (LONG)y0, (LONG)x1, (LONG)y1 };
                         gtRectValid = true;
                     } else {
-                        if ((LONG)x0 < gtRect.left)   gtRect.left = (LONG)x0;
-                        if ((LONG)y0 < gtRect.top)    gtRect.top = (LONG)y0;
-                        if ((LONG)x1 > gtRect.right)  gtRect.right = (LONG)x1;
+                        if ((LONG)x0 < gtRect.left) gtRect.left = (LONG)x0;
+                        if ((LONG)y0 < gtRect.top) gtRect.top = (LONG)y0;
+                        if ((LONG)x1 > gtRect.right) gtRect.right = (LONG)x1;
                         if ((LONG)y1 > gtRect.bottom) gtRect.bottom = (LONG)y1;
                     }
                 }
@@ -828,10 +871,7 @@ static IDirect3DDevice9* g_dev = nullptr;
 // frame on, at the cost of one frame of lag when a menu opens or closes.
 static std::vector<DrawItem> g_panelMenus;
 
-IDirect3DDevice9* RenderDevice()
-{
-    return g_dev;
-}
+IDirect3DDevice9* RenderDevice() { return g_dev; }
 
 // Draw the GameText layer now, i.e. before the scoreboard panel is drawn. Called
 // from the scoreboard detour: the panel is translucent, so the text shows through
@@ -860,7 +900,7 @@ void DrawClientTextNow(std::vector<DrawItem>& items)
     // Lay each line out: the runs of a group follow one another, the pen advancing by
     // what the previous run actually rendered, and the group as a whole is aligned in
     // the box the client gave us.
-    for (size_t i = 0; i < items.size(); ) {
+    for (size_t i = 0; i < items.size();) {
         const int group = items[i].group;
         size_t end = i;
         float total = 0.0f;
@@ -868,24 +908,26 @@ void DrawClientTextNow(std::vector<DrawItem>& items)
             while (end < items.size() && items[end].group == group) {
                 int w = 0, h = 0;
                 SetAtlasWeight(items[end].weight);
-    if (GetTextTexture(dev, items[end].text, items[end].px, items[end].fontId, &w, &h))
+                if (GetTextTexture(dev, items[end].text, items[end].px, items[end].fontId, &w, &h))
                     total += (float)w * items[end].scaleX;
                 end++;
             }
             if (items[i].align && items[i].boxW > 0) {
                 const float extra = (float)items[i].boxW - total;
-                if (items[i].align == 1)      items[i].x += extra * 0.5f;
-                else if (items[i].align == 2) items[i].x += extra;
+                if (items[i].align == 1) items[i].x += extra * 0.5f;
+                else if (items[i].align == 2)
+                    items[i].x += extra;
             }
         } else {
             int w = 0, h = 0;
             const float x0 = items[i].x;
             SetAtlasWeight(items[i].weight);
-    if (GetTextTexture(dev, items[i].text, items[i].px, items[i].fontId, &w, &h) &&
-                items[i].align && items[i].boxW > 0) {
+            if (GetTextTexture(dev, items[i].text, items[i].px, items[i].fontId, &w, &h) && items[i].align &&
+                items[i].boxW > 0) {
                 const float extra = (float)items[i].boxW - (float)w * items[i].scaleX;
-                if (items[i].align == 1)      items[i].x = x0 + extra * 0.5f;
-                else if (items[i].align == 2) items[i].x = x0 + extra;
+                if (items[i].align == 1) items[i].x = x0 + extra * 0.5f;
+                else if (items[i].align == 2)
+                    items[i].x = x0 + extra;
             }
             end = i + 1;
         }
@@ -895,7 +937,7 @@ void DrawClientTextNow(std::vector<DrawItem>& items)
             items[k].x = penX;
             int w = 0, h = 0, logicalW = 0;
             SetAtlasWeight(items[k].weight);
-    if (GetTextTexture(dev, items[k].text, items[k].px, items[k].fontId, &w, &h, &logicalW))
+            if (GetTextTexture(dev, items[k].text, items[k].px, items[k].fontId, &w, &h, &logicalW))
                 penX += (float)(logicalW > 0 ? logicalW : w) * items[k].scaleX;
             else
                 penX += (float)items[k].px * (float)items[k].text.size() * items[k].scaleX;
@@ -913,7 +955,7 @@ void DrawClientTextNow(std::vector<DrawItem>& items)
 void DrawUnderPanel(IDirect3DDevice9* dev)
 {
     if (!dev || g_inReset.load()) return;
-    if (IsGamePaused()) return;      // the client draws nothing while paused
+    if (IsGamePaused()) return;   // the client draws nothing while paused
 
     int screenW = *(int*)samp::kAddrScreenW;
     int screenH = *(int*)samp::kAddrScreenH;
@@ -942,9 +984,9 @@ void DrawUnderPanel(IDirect3DDevice9* dev)
     SetupState(dev);
     LockTextureCache();
     // The client's order: GameText first, the menu over it, the panel over both.
-    for (size_t i = 0; i < gts.size(); i++)   DrawOneItem(dev, gts[i], false);
+    for (size_t i = 0; i < gts.size(); i++) DrawOneItem(dev, gts[i], false);
     for (size_t i = 0; i < menus.size(); i++) DrawOneItem(dev, menus[i], false);
-    for (size_t i = 0; i < gts.size(); i++)   DrawOneItem(dev, gts[i], true);
+    for (size_t i = 0; i < gts.size(); i++) DrawOneItem(dev, gts[i], true);
     for (size_t i = 0; i < menus.size(); i++) DrawOneItem(dev, menus[i], true);
     UnlockTextureCache();
     StateBlockApply();
@@ -965,7 +1007,7 @@ void RenderOnOverlay(IDirect3DDevice9* dev)
     if (!dev) return;
 
     g_dev = dev;
-    SetTextureDevice(dev);       // clears the cache when the device object changed
+    SetTextureDevice(dev);   // clears the cache when the device object changed
 
     // Back to the client's globals: laying text out against the render target
     // doubled the coordinates on a scaled window (2560-wide target in a 1280
@@ -975,7 +1017,7 @@ void RenderOnOverlay(IDirect3DDevice9* dev)
     g_stretchW = screenW > 0 ? screenW : 640;
     g_stretchH = screenH > 0 ? screenH : 480;
 
-    DWORD now   = ::GetTickCount();
+    DWORD now = ::GetTickCount();
     DWORD delta = g_lastFrameTick ? (now - g_lastFrameTick) : 0;
     g_lastFrameTick = now;
 
@@ -1006,7 +1048,8 @@ void RenderOnOverlay(IDirect3DDevice9* dev)
     std::vector<DrawItem> items, menus;
     for (size_t i = 0; i < g_items.size(); i++) {
         if (g_items[i].menu) menus.push_back(g_items[i]);
-        else                 items.push_back(g_items[i]);
+        else
+            items.push_back(g_items[i]);
     }
     g_items.clear();
 
@@ -1016,7 +1059,7 @@ void RenderOnOverlay(IDirect3DDevice9* dev)
     // painted there either, on top of the panel or under it. The menu is a different
     // layer: the client keeps drawing it, so it is painted below the panel by the
     // scoreboard detour and skipped here.
-    g_panelMenus = menus;                  // for the panel painter, see below
+    g_panelMenus = menus;   // for the panel painter, see below
     if (ScoreboardUp()) {
         items.clear();
         menus.clear();
@@ -1041,21 +1084,18 @@ void RenderOnOverlay(IDirect3DDevice9* dev)
             gtRect = RECT{ (LONG)x0, (LONG)y0, (LONG)x1, (LONG)y1 };
             gtRectValid = true;
         } else {
-            if ((LONG)x0 < gtRect.left)   gtRect.left = (LONG)x0;
-            if ((LONG)y0 < gtRect.top)    gtRect.top = (LONG)y0;
-            if ((LONG)x1 > gtRect.right)  gtRect.right = (LONG)x1;
+            if ((LONG)x0 < gtRect.left) gtRect.left = (LONG)x0;
+            if ((LONG)y0 < gtRect.top) gtRect.top = (LONG)y0;
+            if ((LONG)x1 > gtRect.right) gtRect.right = (LONG)x1;
             if ((LONG)y1 > gtRect.bottom) gtRect.bottom = (LONG)y1;
         }
     }
-
 
     // Nothing to draw. That is not a reason to return while a background copy is
     // still held: the text may have disappeared on a frozen frame, and the restore
     // below is what removes it. The menu counts as something to draw - it is its own
     // layer, and a menu on its own (no TextDraw, no GameText) is the normal case.
     if (gts.empty() && items.empty() && menus.empty() && !g_bgValid) return;
-
-
 
     if (g_cfg.verbose) {
         static DWORD lastSum = 0;
@@ -1076,14 +1116,14 @@ void RenderOnOverlay(IDirect3DDevice9* dev)
             {
                 ListLock();
                 if (!g_gametexts.empty()) {
-                    gtAge   = n - g_gametexts[0].start;
+                    gtAge = n - g_gametexts[0].start;
                     gtTotal = (DWORD)g_gametexts[0].timeMs;
                 }
                 ListUnlock();
             }
-            LogDbg(L"overlay: screen=%dx%d gtItems=%d gtPieces=%d tdPieces=%d menuPieces=%d px=%d yFirst=%.0f yLast=%.0f paused=%d gt0=%u/%u",
-                   screenW, screenH, (int)g_gametexts.size(), (int)gts.size(), (int)items.size(),
-                   (int)menus.size(),
+            LogDbg(L"overlay: screen=%dx%d gtItems=%d gtPieces=%d tdPieces=%d menuPieces=%d px=%d yFirst=%.0f "
+                   L"yLast=%.0f paused=%d gt0=%u/%u",
+                   screenW, screenH, (int)g_gametexts.size(), (int)gts.size(), (int)items.size(), (int)menus.size(),
                    gts.empty() ? 0 : gts[0].px, yFirst, yLast, (int)IsGamePaused(), gtAge, gtTotal);
             // Which strings come through the TextDraw path: more than one draw of the
             // same GameText text means the client renders it twice.
@@ -1131,13 +1171,12 @@ void RenderOnOverlay(IDirect3DDevice9* dev)
     // it pasted a stale (night-black) frame over the world. Only the GameText's own box is ever
     // worth copying, and only while there is a GameText to protect.
     const LONG bgArea = (gtRect.right - gtRect.left) * (gtRect.bottom - gtRect.top);
-    const bool bgWanted = OverlayUsesBackgroundStore() && gtRectValid && !gts.empty() &&
-                          bgArea > 0 && bgArea <= kBgMaxArea;
+    const bool bgWanted =
+        OverlayUsesBackgroundStore() && gtRectValid && !gts.empty() && bgArea > 0 && bgArea <= kBgMaxArea;
     if (!bgWanted) {
-        if (g_bgValid) g_bgValid = false;      // drop any copy captured under the old rules
+        if (g_bgValid) g_bgValid = false;   // drop any copy captured under the old rules
     } else {
-        const bool same = g_bgValid &&
-                          g_bgRect.left == gtRect.left && g_bgRect.top == gtRect.top &&
+        const bool same = g_bgValid && g_bgRect.left == gtRect.left && g_bgRect.top == gtRect.top &&
                           g_bgRect.right == gtRect.right && g_bgRect.bottom == gtRect.bottom;
         if (!same) {
             if (g_bgValid && frozenNow) BgErase(dev);
@@ -1150,8 +1189,7 @@ void RenderOnOverlay(IDirect3DDevice9* dev)
         const DWORD n2 = ::GetTickCount();
         if (n2 - lastBg >= 1000) {
             lastBg = n2;
-            LogDbg(L"bg: valid=%d rect=%ld,%ld %ldx%ld held=%dx%d",
-                   (int)g_bgValid, g_bgRect.left, g_bgRect.top,
+            LogDbg(L"bg: valid=%d rect=%ld,%ld %ldx%ld held=%dx%d", (int)g_bgValid, g_bgRect.left, g_bgRect.top,
                    g_bgRect.right - g_bgRect.left, g_bgRect.bottom - g_bgRect.top, g_bgW, g_bgH);
         }
     }
@@ -1163,10 +1201,10 @@ void RenderOnOverlay(IDirect3DDevice9* dev)
     // Per-frame timing, so a slow frame can be attributed instead of guessed at.
     const DWORD tDraw0 = ::GetTickCount();
     LockTextureCache();
-    for (size_t i = 0; i < gts.size(); i++)   SafeDrawItem(dev, gts[i], false);
+    for (size_t i = 0; i < gts.size(); i++) SafeDrawItem(dev, gts[i], false);
     for (size_t i = 0; i < items.size(); i++) SafeDrawItem(dev, items[i], false);
     for (size_t i = 0; i < menus.size(); i++) SafeDrawItem(dev, menus[i], false);
-    for (size_t i = 0; i < gts.size(); i++)   SafeDrawItem(dev, gts[i], true);
+    for (size_t i = 0; i < gts.size(); i++) SafeDrawItem(dev, gts[i], true);
     for (size_t i = 0; i < items.size(); i++) SafeDrawItem(dev, items[i], true);
     for (size_t i = 0; i < menus.size(); i++) SafeDrawItem(dev, menus[i], true);
     UnlockTextureCache();
@@ -1180,11 +1218,13 @@ void RenderOnOverlay(IDirect3DDevice9* dev)
         const DWORD tex = TextureBuildCount();
         if (nowMs - s_last >= 2000) {
             const float fps = (float)s_frames * 1000.0f / (float)(nowMs - s_last);
-            LogW(L"frame: fps=%.1f draw=%lums/frame pieces=%d textures=%u (+%u since last)",
-                 fps, s_frames ? s_buildMs / s_frames : 0,
-                 (int)(gts.size() + items.size() + menus.size()),
-                 tex, tex - s_lastTex);
-            s_last = nowMs; s_frames = 0; s_buildMs = 0; s_lastTex = tex;
+            LogW(L"frame: fps=%.1f draw=%lums/frame pieces=%d textures=%u (+%u since last)", fps,
+                 s_frames ? s_buildMs / s_frames : 0, (int)(gts.size() + items.size() + menus.size()), tex,
+                 tex - s_lastTex);
+            s_last = nowMs;
+            s_frames = 0;
+            s_buildMs = 0;
+            s_lastTex = tex;
         }
         (void)s_tex;
     }
@@ -1203,7 +1243,7 @@ void RenderOnReset()
     // one from before the resize puts the old viewport back after every frame of the
     // new backbuffer, which is exactly the distorted split picture a resize showed.
     DropStateBlock();
-    BgDrop();         // D3DPOOL_DEFAULT surfaces do not survive a Reset
+    BgDrop();   // D3DPOOL_DEFAULT surfaces do not survive a Reset
     LogW(L"device Reset, state block and texture cache dropped");
 }
 
@@ -1228,7 +1268,7 @@ static __declspec(thread) int t_drawDepth = 0;
 // that is about to be shown.
 typedef HRESULT(__stdcall* EndScene_t)(IDirect3DDevice9*);
 static EndScene_t g_origEndScene = nullptr;
-static void*      g_prevEndScene = nullptr;
+static void* g_prevEndScene = nullptr;
 
 // At Present the bound render target is the back buffer by definition. At EndScene
 // it is not: the game renders into textures first (the camera feed behind the radar,
@@ -1260,7 +1300,6 @@ static bool OnBackBuffer(IDirect3DDevice9* dev)
 // did on the frames its draw landed in one of those passes.
 bool RenderTargetIsBackBuffer(IDirect3DDevice9* dev) { return dev ? OnBackBuffer(dev) : false; }
 
-
 // Set while the overlay draws at EndScene. The background store (capture before the
 // draw, paste back when a frozen frame would otherwise keep the text) assumes the
 // Present rules: the target is the back buffer of the frame that is about to be
@@ -1269,15 +1308,12 @@ bool RenderTargetIsBackBuffer(IDirect3DDevice9* dev) { return dev ? OnBackBuffer
 // held the frame, so it is switched off there.
 static __declspec(thread) bool t_atEndScene = false;
 
-bool OverlayUsesBackgroundStore()
-{
-    return !t_atEndScene;
-}
+bool OverlayUsesBackgroundStore() { return !t_atEndScene; }
 
 static void DrawOverlayGuarded(IDirect3DDevice9* dev)
 {
     if (!dev || dev != g_device || g_inReset || !g_overlayReady) return;
-    if (t_drawDepth != 0) return;             // already inside our own call
+    if (t_drawDepth != 0) return;   // already inside our own call
     if (g_cfg.hookEndScene && !OnBackBuffer(dev)) {
         static bool once = false;
         if (!once) {
@@ -1293,7 +1329,10 @@ static void DrawOverlayGuarded(IDirect3DDevice9* dev)
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         StateBlockApply();
         static bool once = false;
-        if (!once) { once = true; LogW(L"exception while drawing, frames skipped"); }
+        if (!once) {
+            once = true;
+            LogW(L"exception while drawing, frames skipped");
+        }
     }
     t_atEndScene = false;
     t_drawDepth--;
@@ -1304,7 +1343,10 @@ static HRESULT __stdcall EndSceneDetour(IDirect3DDevice9* dev)
     if (g_cfg.hookEndScene) DrawOverlayGuarded(dev);
     if (!g_origEndScene) {
         static bool once = false;
-        if (!once) { once = true; LogW(L"EndScene has no original, the call is swallowed"); }
+        if (!once) {
+            once = true;
+            LogW(L"EndScene has no original, the call is swallowed");
+        }
         return D3D_OK;
     }
     return g_origEndScene(dev);
@@ -1316,8 +1358,8 @@ static HRESULT __stdcall EndSceneDetour(IDirect3DDevice9* dev)
 static HRESULT __stdcall BeginSceneDetour(IDirect3DDevice9* dev)
 {
     const HRESULT hr = g_origBeginScene ? g_origBeginScene(dev) : D3D_OK;
-    if (SUCCEEDED(hr) && g_origBeginScene && dev && dev == g_device && g_overlayReady &&
-        !g_inReset && g_bgValid && (IsGamePaused() || g_menuFramePrev)) {
+    if (SUCCEEDED(hr) && g_origBeginScene && dev && dev == g_device && g_overlayReady && !g_inReset && g_bgValid &&
+        (IsGamePaused() || g_menuFramePrev)) {
         if (StateBlockCapture(dev)) {
             SetupState(dev);
             BgErase(dev);
@@ -1328,9 +1370,8 @@ static HRESULT __stdcall BeginSceneDetour(IDirect3DDevice9* dev)
     return hr;
 }
 
-
-static HRESULT __stdcall PresentDetour(IDirect3DDevice9* dev, const RECT* srcRect,
-                                       const RECT* dstRect, HWND hwnd, const RGNDATA* dirty)
+static HRESULT __stdcall PresentDetour(IDirect3DDevice9* dev, const RECT* srcRect, const RECT* dstRect, HWND hwnd,
+                                       const RGNDATA* dirty)
 {
     if (!g_origPresent) return D3D_OK;
 
@@ -1352,7 +1393,10 @@ static HRESULT __stdcall ResetDetour(IDirect3DDevice9* dev, D3DPRESENT_PARAMETER
     static thread_local bool inReset = false;
     if (inReset) {
         static bool once = false;
-        if (!once) { once = true; LogW(L"Reset re-entered, chaining skipped"); }
+        if (!once) {
+            once = true;
+            LogW(L"Reset re-entered, chaining skipped");
+        }
         return D3D_OK;
     }
     inReset = true;
@@ -1411,23 +1455,23 @@ bool RenderHookDevice(IDirect3DDevice9* dev)
     // so leave those alone.
     if (!IsModuleAddress((void*)vt)) {
         LogW(L"device %p uses a heap vtable (%p) - proxy object, leaving it alone", (void*)dev, (void*)vt);
-        g_device = dev;      // remember it so the watchdog stops retrying
+        g_device = dev;   // remember it so the watchdog stops retrying
         return false;
     }
 
     // Never hook twice: if a slot already points at our detour, storing it as
     // "original" would call ourselves recursively.
-    if (vt[17] == (void*)&PresentDetour || vt[41] == (void*)&BeginSceneDetour ||
-        vt[42] == (void*)&EndSceneDetour || vt[16] == (void*)&ResetDetour) {
+    if (vt[17] == (void*)&PresentDetour || vt[41] == (void*)&BeginSceneDetour || vt[42] == (void*)&EndSceneDetour ||
+        vt[16] == (void*)&ResetDetour) {
         g_device = dev;
         LogW(L"device vtable already hooked, skipping");
         return true;
     }
 
-    void* prevPresent    = vt[17];         // IDirect3DDevice9::Present
-    void* prevBeginScene = vt[41];         // IDirect3DDevice9::BeginScene
-    void* prevEndScene   = vt[42];         // IDirect3DDevice9::EndScene
-    void* prevReset      = vt[16];         // IDirect3DDevice9::Reset
+    void* prevPresent = vt[17];      // IDirect3DDevice9::Present
+    void* prevBeginScene = vt[41];   // IDirect3DDevice9::BeginScene
+    void* prevEndScene = vt[42];     // IDirect3DDevice9::EndScene
+    void* prevReset = vt[16];        // IDirect3DDevice9::Reset
 
     // Another thread may have patched the slot between the check above and this
     // line. Storing our own detour as "original" makes the detour call itself.
@@ -1440,16 +1484,16 @@ bool RenderHookDevice(IDirect3DDevice9* dev)
 
     // Fill in the originals first: the render thread may already be inside our
     // detour the instant the slot changes.
-    g_origPresent    = (Present_t)prevPresent;
+    g_origPresent = (Present_t)prevPresent;
     g_origBeginScene = (BeginScene_t)prevBeginScene;
-    g_origEndScene   = (EndScene_t)prevEndScene;
-    g_origReset      = (Reset_t)prevReset;
-    g_device         = dev;
-    g_vtSlots        = vt;
-    g_prevPresent    = prevPresent;
+    g_origEndScene = (EndScene_t)prevEndScene;
+    g_origReset = (Reset_t)prevReset;
+    g_device = dev;
+    g_vtSlots = vt;
+    g_prevPresent = prevPresent;
     g_prevBeginScene = prevBeginScene;
-    g_prevEndScene   = prevEndScene;
-    g_prevReset      = prevReset;
+    g_prevEndScene = prevEndScene;
+    g_prevReset = prevReset;
 
     if (!PatchSlot(&vt[17], (void*)&PresentDetour)) {
         LogW(L"could not patch Present slot (VirtualProtect failed)");
@@ -1485,17 +1529,17 @@ bool RenderHookDevice(IDirect3DDevice9* dev)
 void RenderUnhookDevice()
 {
     if (g_vtSlots) {
-        if (g_prevPresent)    PatchSlot(&g_vtSlots[17], g_prevPresent);
+        if (g_prevPresent) PatchSlot(&g_vtSlots[17], g_prevPresent);
         if (g_prevBeginScene) PatchSlot(&g_vtSlots[41], g_prevBeginScene);
-        if (g_prevEndScene)   PatchSlot(&g_vtSlots[42], g_prevEndScene);
-        if (g_prevReset)      PatchSlot(&g_vtSlots[16], g_prevReset);
+        if (g_prevEndScene) PatchSlot(&g_vtSlots[42], g_prevEndScene);
+        if (g_prevReset) PatchSlot(&g_vtSlots[16], g_prevReset);
         g_vtSlots = nullptr;
     }
-    g_prevPresent    = nullptr;
+    g_prevPresent = nullptr;
     g_prevBeginScene = nullptr;
-    g_prevEndScene   = nullptr;
-    g_prevReset      = nullptr;
-    g_origEndScene   = nullptr;
+    g_prevEndScene = nullptr;
+    g_prevReset = nullptr;
+    g_origEndScene = nullptr;
     g_overlayReady = false;
     // Resources would outlive the hook otherwise: the state block, the
     // background surfaces (D3DPOOL_DEFAULT) and every cached texture stay
@@ -1512,6 +1556,3 @@ void RenderInit()
     ListLock();
     ListUnlock();
 }
-
-
-

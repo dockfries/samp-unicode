@@ -22,30 +22,40 @@
 // makes it worse, because Reset clears the cache while a frame may be drawing it -
 // that was a crash, not a leak.
 static CRITICAL_SECTION g_texCs;
-static std::once_flag   g_texOnce;
+static std::once_flag g_texOnce;
 
-static void TexLockInit() { std::call_once(g_texOnce, [] { ::InitializeCriticalSection(&g_texCs); }); }
+static void TexLockInit()
+{
+    std::call_once(g_texOnce, [] { ::InitializeCriticalSection(&g_texCs); });
+}
 
-void LockTextureCache()   { TexLockInit(); ::EnterCriticalSection(&g_texCs); }
+void LockTextureCache()
+{
+    TexLockInit();
+    ::EnterCriticalSection(&g_texCs);
+}
 void UnlockTextureCache() { ::LeaveCriticalSection(&g_texCs); }
 
-struct TexGuard { TexGuard() { LockTextureCache(); } ~TexGuard() { UnlockTextureCache(); } };
+struct TexGuard {
+    TexGuard() { LockTextureCache(); }
+    ~TexGuard() { UnlockTextureCache(); }
+};
 
 static std::unordered_map<std::wstring, TexEntry> g_texCache;
-static std::unordered_map<std::wstring, int>      g_widthCache;
-static size_t            g_texBytes = 0;
+static std::unordered_map<std::wstring, int> g_widthCache;
+static size_t g_texBytes = 0;
 static IDirect3DDevice9* g_texDevice = nullptr;
 
 constexpr size_t kTexCacheBudget = 16u * 1024u * 1024u;   // total texture bytes
-constexpr int    kMaxTexW        = 4096;                   // one glyph run must fit
-constexpr int    kMaxTexH        = 512;                    // inside 4096x512
+constexpr int kMaxTexW = 4096;                            // one glyph run must fit
+constexpr int kMaxTexH = 512;                             // inside 4096x512
 // One budget per cache, sized for a busy server UI instead of a demo script:
 // a long scoreboard or a scrolling help panel used to fill the width cache and
 // clear it wholesale, which re-measures every visible string in one frame.
 constexpr size_t kWidthCacheEntries = 2048;   // measured run widths
-constexpr size_t kLineCacheEntries  = 1024;   // line heights per (face, px)
+constexpr size_t kLineCacheEntries = 1024;    // line heights per (face, px)
 constexpr size_t kGlyphCacheEntries = 8192;   // can this face draw this char
-constexpr size_t kTexCacheEntries   = 512;    // uploaded textures (bytes are capped above)
+constexpr size_t kTexCacheEntries = 512;      // uploaded textures (bytes are capped above)
 
 // ---------------------------------------------------------------------------
 static const std::wstring& FaceOf(int fontId)
@@ -67,10 +77,7 @@ int TextureBuildCount() { return (int)g_textureBuilds; }
 // Defined with the cache; called from GetTextTexture when a new texture no longer fits.
 static void EvictOldest();
 
-void SetAtlasWeight(int weight)
-{
-    g_atlasWeight = (weight > 0 && weight < 1000) ? weight : FW_NORMAL;
-}
+void SetAtlasWeight(int weight) { g_atlasWeight = (weight > 0 && weight < 1000) ? weight : FW_NORMAL; }
 
 static HFONT MakeFont(int pxHeight, int fontId)
 {
@@ -81,12 +88,9 @@ static HFONT MakeFont(int pxHeight, int fontId)
     // two saw the hard 1-bit stencil break up at chat sizes. ANTIALIASED_QUALITY is grayscale
     // coverage, which is what the client's own D3DXFont produces.
 
-    return ::CreateFontW(pxHeight, 0, 0, 0, g_atlasWeight, FALSE, FALSE, FALSE,
-                         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                         g_cfg.fontAntialias ? ANTIALIASED_QUALITY
-                                              : NONANTIALIASED_QUALITY,
-                         DEFAULT_PITCH | FF_DONTCARE,
-                         FaceOf(fontId).c_str());
+    return ::CreateFontW(pxHeight, 0, 0, 0, g_atlasWeight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                         CLIP_DEFAULT_PRECIS, g_cfg.fontAntialias ? ANTIALIASED_QUALITY : NONANTIALIASED_QUALITY,
+                         DEFAULT_PITCH | FF_DONTCARE, FaceOf(fontId).c_str());
 }
 
 // Glyphs are rasterised at twice the size they are drawn at and sampled back down, because at one
@@ -120,13 +124,9 @@ static int FitFactor(HDC dc, const std::wstring& text, int pxHeight, int fontId)
     const SIZE atOne = MeasureRun(dc, text, pxHeight, fontId);
     if (old) ::SelectObject(dc, old);
     if (probe) ::DeleteObject(probe);
-    while (factor > 1 && ((long long)atOne.cx * factor > 8192 ||
-                          (long long)atOne.cy * factor > 8192)) {
-        --factor;
-    }
+    while (factor > 1 && ((long long)atOne.cx * factor > 8192 || (long long)atOne.cy * factor > 8192)) { --factor; }
     return factor;
 }
-
 
 // For the startup log: one line that says the resolution glyphs are drawn at, so a build
 // that was not the one running can be ruled out before anything else.
@@ -169,7 +169,7 @@ int MeasureTextWidth(const std::wstring& text, int pxHeight, int fontId)
     HDC dc = ::CreateCompatibleDC(nullptr);
     if (!dc) return 0;
     const int factor = FitFactor(dc, text, pxHeight, fontId);
-    const int rpx    = (int)((float)pxHeight * (float)factor + 0.5f);
+    const int rpx = (int)((float)pxHeight * (float)factor + 0.5f);
     HFONT fn = MakeFont(rpx, fontId);
     HGDIOBJ old = fn ? ::SelectObject(dc, fn) : nullptr;
 
@@ -197,9 +197,8 @@ int MeasureTextWidth(const std::wstring& text, int pxHeight, int fontId)
 static BYTE CoverageToAlpha(BYTE cov) { return cov; }
 
 // ---------------------------------------------------------------------------
-static LPDIRECT3DTEXTURE9 BuildTexture(IDirect3DDevice9* dev, const std::wstring& text,
-                                       int pxHeight, int fontId, int* outW, int* outH,
-                                       int* outLogicalW)
+static LPDIRECT3DTEXTURE9 BuildTexture(IDirect3DDevice9* dev, const std::wstring& text, int pxHeight, int fontId,
+                                       int* outW, int* outH, int* outLogicalW)
 {
     if (!dev || text.empty() || pxHeight <= 0) return nullptr;
 
@@ -207,9 +206,12 @@ static LPDIRECT3DTEXTURE9 BuildTexture(IDirect3DDevice9* dev, const std::wstring
     if (!dc) return nullptr;
 
     const int factor = FitFactor(dc, text, pxHeight, fontId);
-    const int rpx    = (int)((float)pxHeight * (float)factor + 0.5f);
+    const int rpx = (int)((float)pxHeight * (float)factor + 0.5f);
     HFONT fn = MakeFont(rpx, fontId);
-    if (!fn) { ::DeleteDC(dc); return nullptr; }
+    if (!fn) {
+        ::DeleteDC(dc);
+        return nullptr;
+    }
     HGDIOBJ oldFont = ::SelectObject(dc, fn);
 
     SIZE sz = MeasureRun(dc, text, rpx, fontId);
@@ -238,14 +240,13 @@ static LPDIRECT3DTEXTURE9 BuildTexture(IDirect3DDevice9* dev, const std::wstring
             // made every pass think the cut already fitted, and the texture was then created
             // at half the width the glyphs needed - a long line lost its tail.
             SIZE t = MeasureRun(dc, draw, rpx, fontId);
-            sz = t;                        // the size of what is actually drawn
+            sz = t;   // the size of what is actually drawn
             if (t.cx <= maxW && t.cy <= maxH) break;
             if (keep <= 1) break;
             keep = keep > 8 ? keep - keep / 8 : keep - 1;
         }
         if (draw != text) {
-            LogDbg(L"text truncated: %d -> %d chars at px=%d",
-                   (int)text.size(), (int)draw.size(), pxHeight);
+            LogDbg(L"text truncated: %d -> %d chars at px=%d", (int)text.size(), (int)draw.size(), pxHeight);
         }
     }
 
@@ -260,11 +261,11 @@ static LPDIRECT3DTEXTURE9 BuildTexture(IDirect3DDevice9* dev, const std::wstring
     }
 
     BITMAPINFO bi = {};
-    bi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
-    bi.bmiHeader.biWidth       = w;
-    bi.bmiHeader.biHeight      = -h;          // top-down
-    bi.bmiHeader.biPlanes      = 1;
-    bi.bmiHeader.biBitCount    = 32;
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;   // top-down
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
     bi.bmiHeader.biCompression = BI_RGB;
 
     void* bits = nullptr;
@@ -277,7 +278,7 @@ static LPDIRECT3DTEXTURE9 BuildTexture(IDirect3DDevice9* dev, const std::wstring
     }
     HGDIOBJ oldBmp = ::SelectObject(dc, bmp);
     ::memset(bits, 0, (size_t)w * h * 4);
-    bool pixelFilled = false;      // a rasteriser filled 'bits' already; GDI must not run over it
+    bool pixelFilled = false;   // a rasteriser filled 'bits' already; GDI must not run over it
 
     ::SetBkMode(dc, TRANSPARENT);
     ::SetTextColor(dc, RGB(255, 255, 255));
@@ -307,8 +308,7 @@ static LPDIRECT3DTEXTURE9 BuildTexture(IDirect3DDevice9* dev, const std::wstring
         std::vector<BYTE> buf;
         for (size_t i = 0; i < draw.size() && outlined; i++) {
             GLYPHMETRICS gm = {};
-            const DWORD need = ::GetGlyphOutlineW(dc, (UINT)draw[i], GGO_GRAY8_BITMAP, &gm, 0,
-                                                  nullptr, &kIdentity);
+            const DWORD need = ::GetGlyphOutlineW(dc, (UINT)draw[i], GGO_GRAY8_BITMAP, &gm, 0, nullptr, &kIdentity);
             if (need == GDI_ERROR) {
                 LogDbg(L"outline raster unavailable at px=%d (GetGlyphOutline failed), using GDI", pxHeight);
                 outlined = false;
@@ -316,13 +316,13 @@ static LPDIRECT3DTEXTURE9 BuildTexture(IDirect3DDevice9* dev, const std::wstring
             }
             if (need > 0) {
                 if (buf.size() < need) buf.resize(need);
-                if (::GetGlyphOutlineW(dc, (UINT)draw[i], GGO_GRAY8_BITMAP, &gm, need,
-                                       buf.data(), &kIdentity) == GDI_ERROR) {
+                if (::GetGlyphOutlineW(dc, (UINT)draw[i], GGO_GRAY8_BITMAP, &gm, need, buf.data(), &kIdentity) ==
+                    GDI_ERROR) {
                     outlined = false;
                     break;
                 }
-                const int gx     = penX + (int)gm.gmptGlyphOrigin.x;
-                const int gy     = baseline - (int)gm.gmptGlyphOrigin.y;
+                const int gx = penX + (int)gm.gmptGlyphOrigin.x;
+                const int gy = baseline - (int)gm.gmptGlyphOrigin.y;
                 const int stride = (int)((gm.gmBlackBoxX + 3u) & ~3u);
                 for (int row = 0; row < (int)gm.gmBlackBoxY; row++) {
                     const int y = gy + row;
@@ -356,26 +356,26 @@ static LPDIRECT3DTEXTURE9 BuildTexture(IDirect3DDevice9* dev, const std::wstring
         BYTE* p = (BYTE*)bits;
         for (int i = 0; i < w * h; i++, p += 4) {
             const BYTE cov = p[2];
-            p[0] = 0xFF; p[1] = 0xFF; p[2] = 0xFF;
+            p[0] = 0xFF;
+            p[1] = 0xFF;
+            p[2] = 0xFF;
             p[3] = CoverageToAlpha(cov);
         }
     }
 
     LPDIRECT3DTEXTURE9 tex = nullptr;
-    HRESULT hr = dev->CreateTexture((UINT)w, (UINT)h, 1, 0, D3DFMT_A8R8G8B8,
-                                    D3DPOOL_MANAGED, &tex, nullptr);
+    HRESULT hr = dev->CreateTexture((UINT)w, (UINT)h, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &tex, nullptr);
     if (SUCCEEDED(hr) && tex) {
         D3DLOCKED_RECT lr = {};
         if (SUCCEEDED(tex->LockRect(0, &lr, nullptr, 0))) {
             for (int y = 0; y < h; y++) {
-                ::memcpy((BYTE*)lr.pBits + (size_t)y * lr.Pitch,
-                         (BYTE*)bits + (size_t)y * w * 4, (size_t)w * 4);
+                ::memcpy((BYTE*)lr.pBits + (size_t)y * lr.Pitch, (BYTE*)bits + (size_t)y * w * 4, (size_t)w * 4);
             }
             tex->UnlockRect(0);
         }
 
-        LogDbg(L"texture built: px=%d %dx%d chars=%d weight=%d face='%s'",
-               pxHeight, w, h, (int)text.size(), g_atlasWeight, FaceOf(fontId).c_str());
+        LogDbg(L"texture built: px=%d %dx%d chars=%d weight=%d face='%s'", pxHeight, w, h, (int)text.size(),
+               g_atlasWeight, FaceOf(fontId).c_str());
     } else {
         LogW(L"texture creation failed: px=%d %dx%d hr=0x%08X", pxHeight, w, h, (unsigned)hr);
     }
@@ -390,8 +390,8 @@ static LPDIRECT3DTEXTURE9 BuildTexture(IDirect3DDevice9* dev, const std::wstring
     // The texture is rasterised at raster_scale, so every size handed out is divided back:
     // the quad keeps the client's size and the sampler does the downscale.
     const float inv = 1.0f / (float)factor;
-    const int   qw  = (int)((float)w * inv + 0.5f);
-    const int   qh  = (int)((float)h * inv + 0.5f);
+    const int qw = (int)((float)w * inv + 0.5f);
+    const int qh = (int)((float)h * inv + 0.5f);
     if (outW) *outW = qw;
     if (outH) *outH = qh;
     // The advance is the measured width, not the texture's: the texture carries 2 px of padding
@@ -402,8 +402,8 @@ static LPDIRECT3DTEXTURE9 BuildTexture(IDirect3DDevice9* dev, const std::wstring
 }
 
 // ---------------------------------------------------------------------------
-LPDIRECT3DTEXTURE9 GetTextTexture(IDirect3DDevice9* dev, const std::wstring& text, int pxHeight,
-                                  int fontId, int* outW, int* outH, int* outLogicalW)
+LPDIRECT3DTEXTURE9 GetTextTexture(IDirect3DDevice9* dev, const std::wstring& text, int pxHeight, int fontId, int* outW,
+                                  int* outH, int* outLogicalW)
 {
     if (!dev || text.empty()) return nullptr;
 
@@ -416,7 +416,7 @@ LPDIRECT3DTEXTURE9 GetTextTexture(IDirect3DDevice9* dev, const std::wstring& tex
 
     auto it = g_texCache.find(key);
     if (it != g_texCache.end() && it->second.tex) {
-        it->second.lastUsed = ::GetTickCount();     // keep what a still frame keeps asking for
+        it->second.lastUsed = ::GetTickCount();   // keep what a still frame keeps asking for
         if (outW) *outW = it->second.w;
         if (outH) *outH = it->second.h;
         if (outLogicalW) *outLogicalW = it->second.logicalW;
@@ -441,7 +441,10 @@ LPDIRECT3DTEXTURE9 GetTextTexture(IDirect3DDevice9* dev, const std::wstring& tex
     }
 
     TexEntry e;
-    e.tex = tex; e.w = w; e.h = h; e.logicalW = logicalW;
+    e.tex = tex;
+    e.w = w;
+    e.h = h;
+    e.logicalW = logicalW;
     e.lastUsed = ::GetTickCount();
     g_texCache[key] = e;
     g_texBytes += bytes;
@@ -510,8 +513,7 @@ static int FontForChar(wchar_t ch, int fontId)
         HFONT fn = MakeFont(48, fontId);
         HGDIOBJ old = fn ? ::SelectObject(dc, fn) : nullptr;
         WORD idx = 0;
-        if (::GetGlyphIndicesW(dc, &ch, 1, &idx, GGI_MARK_NONEXISTING_GLYPHS) != GDI_ERROR)
-            covered = (idx != 0xFFFF);
+        if (::GetGlyphIndicesW(dc, &ch, 1, &idx, GGI_MARK_NONEXISTING_GLYPHS) != GDI_ERROR) covered = (idx != 0xFFFF);
         if (old) ::SelectObject(dc, old);
         if (fn) ::DeleteObject(fn);
         ::DeleteDC(dc);
@@ -542,9 +544,7 @@ std::vector<TextSpan> SplitByFont(const std::wstring& in, int fontId)
     // A space is neutral: keep it on the face of the text before it. Otherwise
     // "你好 SAMP" would take the narrow Pricedown space between the two faces
     // and the gap would look different from a normal space.
-    auto faceAt = [&](size_t i, int cur) {
-        return (s[i] == L' ' || s[i] == L'\t') ? cur : FontForChar(s[i], fontId);
-    };
+    auto faceAt = [&](size_t i, int cur) { return (s[i] == L' ' || s[i] == L'\t') ? cur : FontForChar(s[i], fontId); };
 
     int cur = FontForChar(s[0], fontId);
     std::wstring acc;
@@ -570,12 +570,14 @@ static void EvictOldest()
     if (g_texCache.empty()) return;
     const DWORD now = ::GetTickCount();
 
-    struct Aged { std::wstring key; DWORD lastUsed; };
+    struct Aged {
+        std::wstring key;
+        DWORD lastUsed;
+    };
     std::vector<Aged> aged;
     aged.reserve(g_texCache.size());
     for (auto& kv : g_texCache) aged.push_back(Aged{ kv.first, kv.second.lastUsed });
-    std::sort(aged.begin(), aged.end(),
-              [](const Aged& a, const Aged& b) { return a.lastUsed < b.lastUsed; });
+    std::sort(aged.begin(), aged.end(), [](const Aged& a, const Aged& b) { return a.lastUsed < b.lastUsed; });
 
     size_t freed = 0, dropped = 0;
     const size_t target = kTexCacheBudget / 2;
@@ -587,10 +589,11 @@ static void EvictOldest()
         if (it->second.tex) it->second.tex->Release();
         g_texCache.erase(it);
         g_texBytes = (g_texBytes > bytes) ? g_texBytes - bytes : 0;
-        freed += bytes; dropped++;
+        freed += bytes;
+        dropped++;
     }
-    LogDbg(L"texture cache: evicted %u entries (%u KB), %u KB held now",
-           (unsigned)dropped, (unsigned)(freed / 1024), (unsigned)(g_texBytes / 1024));
+    LogDbg(L"texture cache: evicted %u entries (%u KB), %u KB held now", (unsigned)dropped, (unsigned)(freed / 1024),
+           (unsigned)(g_texBytes / 1024));
     (void)now;
 }
 void ClearTextureCache()
@@ -616,9 +619,6 @@ void SetTextureDevice(IDirect3DDevice9* dev)
     }
 }
 
-
-
-
 // ---------------------------------------------------------------------------
 // The client's own arrow textures
 //
@@ -641,15 +641,15 @@ void SetTextureDevice(IDirect3DDevice9* dev)
 // the raster itself says for all four sprites. If nothing matches,
 // GetClientSymbolTexture returns null and the renderer draws the Unicode arrow.
 // ---------------------------------------------------------------------------
-static LPDIRECT3DTEXTURE9 g_symbolTex[5]  = {};   // eExtraFontSymbol 1..4
-static DWORD              g_symbolLastTry = 0;
-static int                g_symbolTries   = 0;
+static LPDIRECT3DTEXTURE9 g_symbolTex[5] = {};   // eExtraFontSymbol 1..4
+static DWORD g_symbolLastTry = 0;
+static int g_symbolTries = 0;
 
 void ClearSymbolCache()
 {
     for (int i = 0; i < 5; i++) g_symbolTex[i] = nullptr;
     g_symbolLastTry = 0;
-    g_symbolTries   = 0;
+    g_symbolTries = 0;
 }
 
 static bool Committed(const void* p, size_t bytes)
@@ -666,9 +666,9 @@ static bool Committed(const void* p, size_t bytes)
 static HMODULE ModuleOf(const void* p)
 {
     HMODULE mod = nullptr;
-    if (!::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                              GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                              (LPCWSTR)p, &mod)) return nullptr;
+    if (!::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                              (LPCWSTR)p, &mod))
+        return nullptr;
     return mod;
 }
 
@@ -682,19 +682,19 @@ static bool ProbeClientSymbols()
         // game is linked at 0x400000 and its immediates are already absolute), so
         // the offset from the module base is 0xC71AD8 - 0x400000.
         BYTE** slots = (BYTE**)((BYTE*)gta + (0xC71AD8 - 0x400000));
-        BYTE*  raster[5] = {};
-        int    rw[5] = {}, rh[5] = {};
+        BYTE* raster[5] = {};
+        int rw[5] = {}, rh[5] = {};
         for (int s = 1; s <= 4; s++) {
-            BYTE* texture = slots[s];                       // CSprite2d::m_pTexture
+            BYTE* texture = slots[s];   // CSprite2d::m_pTexture
             if (!Committed(texture, 4)) continue;
-            raster[s] = *(BYTE**)texture;                   // RwTexture::raster
+            raster[s] = *(BYTE**)texture;   // RwTexture::raster
             if (!Committed(raster[s], 0x14)) continue;
             rw[s] = *(int*)(raster[s] + 0x0C);
             rh[s] = *(int*)(raster[s] + 0x10);
         }
         if (!raster[1] || !raster[2] || !raster[3] || !raster[4]) {
-            LogW(L"symbols: ButtonSprite not ready (slots %p %p %p %p, raster %p %p %p %p)",
-                 slots[1], slots[2], slots[3], slots[4], raster[1], raster[2], raster[3], raster[4]);
+            LogW(L"symbols: ButtonSprite not ready (slots %p %p %p %p, raster %p %p %p %p)", slots[1], slots[2],
+                 slots[3], slots[4], raster[1], raster[2], raster[3], raster[4]);
             return false;
         }
 
@@ -703,15 +703,30 @@ static bool ProbeClientSymbols()
             HMODULE codeMod = nullptr;
             bool ok = true;
             for (int s = 1; s <= 4 && ok; s++) {
-                if (rw[s] < 8 || rh[s] < 8 || rw[s] > 2048 || rh[s] > 2048) { ok = false; break; }
+                if (rw[s] < 8 || rh[s] < 8 || rw[s] > 2048 || rh[s] > 2048) {
+                    ok = false;
+                    break;
+                }
                 void* p = *(void**)(raster[s] + off);
-                if (!Committed(p, 0x20)) { ok = false; break; }
-                void* vt = *(void**)p;                      // the COM vtable
-                if (!Committed(vt, 0x40)) { ok = false; break; }
+                if (!Committed(p, 0x20)) {
+                    ok = false;
+                    break;
+                }
+                void* vt = *(void**)p;   // the COM vtable
+                if (!Committed(vt, 0x40)) {
+                    ok = false;
+                    break;
+                }
                 HMODULE m = ModuleOf(vt);
-                if (!m) { ok = false; break; }
+                if (!m) {
+                    ok = false;
+                    break;
+                }
                 if (!codeMod) codeMod = m;
-                else if (m != codeMod) { ok = false; break; }
+                else if (m != codeMod) {
+                    ok = false;
+                    break;
+                }
                 cand[s] = p;
             }
             if (!ok) continue;
@@ -721,16 +736,18 @@ static bool ProbeClientSymbols()
                 D3DSURFACE_DESC d;
                 if (FAILED(((IDirect3DTexture9*)cand[s])->GetLevelDesc(0, &d))) continue;
                 if ((int)d.Width != rw[s] || (int)d.Height != rh[s]) continue;
-                w[s] = (int)d.Width; h[s] = (int)d.Height; hits++;
+                w[s] = (int)d.Width;
+                h[s] = (int)d.Height;
+                hits++;
             }
             if (hits < 4) continue;
             for (int s = 1; s <= 4; s++) g_symbolTex[s] = (IDirect3DTexture9*)cand[s];
-            LogW(L"symbols: client textures at raster+0x%X (%dx%d %dx%d %dx%d %dx%d)",
-                 off, w[1], h[1], w[2], h[2], w[3], h[3], w[4], h[4]);
+            LogW(L"symbols: client textures at raster+0x%X (%dx%d %dx%d %dx%d %dx%d)", off, w[1], h[1], w[2], h[2],
+                 w[3], h[3], w[4], h[4]);
             return true;
         }
-        LogW(L"symbols: no D3D9 texture inside the raster (sizes %dx%d and %dx%d), using Unicode arrows",
-             rw[1], rh[1], rw[3], rh[3]);
+        LogW(L"symbols: no D3D9 texture inside the raster (sizes %dx%d and %dx%d), using Unicode arrows", rw[1], rh[1],
+             rw[3], rh[3]);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         LogW(L"symbols: reading the client's sprites raised, using Unicode arrows");
     }
@@ -748,8 +765,7 @@ LPDIRECT3DTEXTURE9 GetClientSymbolTexture(IDirect3DDevice9* dev, int symbol)
     if (g_symbolTex[symbol]) {
         __try {
             D3DSURFACE_DESC d;
-            if (SUCCEEDED(g_symbolTex[symbol]->GetLevelDesc(0, &d)))
-                return g_symbolTex[symbol];
+            if (SUCCEEDED(g_symbolTex[symbol]->GetLevelDesc(0, &d))) return g_symbolTex[symbol];
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
         ClearSymbolCache();

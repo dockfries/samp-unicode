@@ -21,12 +21,12 @@
 #include <d3d9types.h>   // D3DCOLOR
 
 struct GtStyle {
-    float    x, y;       // anchor on the 640x448 virtual screen (textdraw units)
-    float    letterH;    // text height, same units as a TextDraw letter height
-    D3DCOLOR color;      // default colour of the style (AARRGGBB)
-    int      align;      // 0 = left, 1 = centre, 2 = right
-    int      outline;    // outline thickness in pixels
-    int      font;       // TextDrawFont id the fix uses for this style
+    float x, y;       // anchor on the 640x448 virtual screen (textdraw units)
+    float letterH;    // text height, same units as a TextDraw letter height
+    D3DCOLOR color;   // default colour of the style (AARRGGBB)
+    int align;        // 0 = left, 1 = centre, 2 = right
+    int outline;      // outline thickness in pixels
+    int font;         // TextDrawFont id the fix uses for this style
 };
 
 static const GtStyle kGtStyles[] = {
@@ -37,6 +37,6 @@ static const GtStyle kGtStyles[] = {
     { 320.0f, 154.5f, 2.75f, 0xFF906210u, 1, 2, 2 },   // 3 wide capitals (Bank Gothic)
     { 320.0f, 115.5f, 2.75f, 0xFF906210u, 1, 2, 2 },   // 4
     { 320.0f, 217.0f, 2.75f, 0xFFE1E1E1u, 1, 2, 2 },   // 5
-    { 320.0f,  60.0f, 3.60f, 0xFFACCBF1u, 1, 2, 3 },   // 6
+    { 320.0f, 60.0f, 3.60f, 0xFFACCBF1u, 1, 2, 3 },    // 6
 };
 static const int kGtStyleCount = (int)(sizeof(kGtStyles) / sizeof(kGtStyles[0]));

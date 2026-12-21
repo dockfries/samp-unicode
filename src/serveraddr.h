@@ -12,13 +12,13 @@
 #include <string>
 #include <vector>
 
-namespace serveraddr {
+namespace serveraddr
+{
 
 inline wchar_t SanitizeChar(wchar_t c)
 {
     if (c >= L'A' && c <= L'Z') c = (wchar_t)(c - L'A' + L'a');
-    const bool keep = (c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9') ||
-                      c == L'.' || c == L'_' || c == L'-';
+    const bool keep = (c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9') || c == L'.' || c == L'_' || c == L'-';
     return keep ? c : L'_';
 }
 
@@ -51,9 +51,17 @@ inline std::vector<std::wstring> SplitArgs(const std::wstring& cmdline)
     bool quoted = false, any = false;
     for (size_t i = 0; i < cmdline.size(); ++i) {
         const wchar_t c = cmdline[i];
-        if (c == L'"') { quoted = !quoted; any = true; continue; }
+        if (c == L'"') {
+            quoted = !quoted;
+            any = true;
+            continue;
+        }
         if (!quoted && (c == L' ' || c == L'\t')) {
-            if (any || !cur.empty()) { out.push_back(cur); cur.clear(); any = false; }
+            if (any || !cur.empty()) {
+                out.push_back(cur);
+                cur.clear();
+                any = false;
+            }
             continue;
         }
         cur.push_back(c);
@@ -97,8 +105,7 @@ inline bool Parse(const std::wstring& cmdline, std::wstring* host, std::wstring*
     auto flagValue = [&args](const wchar_t* flag) -> const std::wstring* {
         for (size_t i = 1; i + 1 < args.size(); ++i) {
             if (args[i] == flag) return &args[i + 1];
-            if (args[i].size() == 2 && args[i][1] == flag[1] &&
-                (args[i][0] == L'-' || args[i][0] == L'/'))
+            if (args[i].size() == 2 && args[i][1] == flag[1] && (args[i][0] == L'-' || args[i][0] == L'/'))
                 return &args[i + 1];
         }
         return nullptr;
@@ -108,11 +115,9 @@ inline bool Parse(const std::wstring& cmdline, std::wstring* host, std::wstring*
     auto portFlag = [&args]() -> std::wstring {
         for (size_t i = 1; i < args.size(); ++i) {
             const std::wstring& a = args[i];
-            if (a.size() > 2 && (a.compare(0, 2, L"-p") == 0 || a.compare(0, 2, L"/p") == 0) &&
-                AllDigits(a.substr(2)))
+            if (a.size() > 2 && (a.compare(0, 2, L"-p") == 0 || a.compare(0, 2, L"/p") == 0) && AllDigits(a.substr(2)))
                 return a.substr(2);
-            if ((a == L"-p" || a == L"/p") && i + 1 < args.size() && AllDigits(args[i + 1]))
-                return args[i + 1];
+            if ((a == L"-p" || a == L"/p") && i + 1 < args.size() && AllDigits(args[i + 1])) return args[i + 1];
             if (a == L"--port" && i + 1 < args.size() && AllDigits(args[i + 1])) return args[i + 1];
             if (a.compare(0, 7, L"--port=") == 0 && AllDigits(a.substr(7))) return a.substr(7);
         }
@@ -121,7 +126,10 @@ inline bool Parse(const std::wstring& cmdline, std::wstring* host, std::wstring*
 
     if (const std::wstring* h = flagValue(L"-h")) {
         std::wstring hh = *h;
-        if (SplitHostPort(hh, &hh, port)) { if (host) *host = hh; return true; }
+        if (SplitHostPort(hh, &hh, port)) {
+            if (host) *host = hh;
+            return true;
+        }
         if (host) *host = hh;
         const std::wstring pf = portFlag();
         if (!pf.empty() && port) *port = pf;
@@ -134,7 +142,10 @@ inline bool Parse(const std::wstring& cmdline, std::wstring* host, std::wstring*
         const bool looksHost = a.find(L'.') != std::wstring::npos || a == L"localhost";
         if (!looksHost) continue;
         std::wstring h = a;
-        if (SplitHostPort(a, &h, port)) { if (host) *host = h; return true; }
+        if (SplitHostPort(a, &h, port)) {
+            if (host) *host = h;
+            return true;
+        }
         if (host) *host = a;
         if (port && i + 1 < args.size() && AllDigits(args[i + 1])) *port = args[i + 1];
         else {
@@ -146,4 +157,4 @@ inline bool Parse(const std::wstring& cmdline, std::wstring* host, std::wstring*
     return false;
 }
 
-} // namespace serveraddr
+}   // namespace serveraddr

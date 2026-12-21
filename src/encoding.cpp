@@ -34,21 +34,27 @@
 extern UINT g_codePage;
 extern bool g_utf8First;
 extern bool g_detectCharset;
-extern int  g_singleBytePolicy;   // 0 system, 1 detect, >1 forced code page
+extern int g_singleBytePolicy;   // 0 system, 1 detect, >1 forced code page
 
-namespace {
+namespace
+{
 
 constexpr size_t kCacheMax = 512;
 
 CRITICAL_SECTION g_cacheCs;
 bool g_cacheCsInit = false;
 
-struct CacheEntry { std::wstring text; };
+struct CacheEntry {
+    std::wstring text;
+};
 std::unordered_map<std::string, CacheEntry> g_cache;
 
 void CacheInit()
 {
-    if (!g_cacheCsInit) { ::InitializeCriticalSection(&g_cacheCs); g_cacheCsInit = true; }
+    if (!g_cacheCsInit) {
+        ::InitializeCriticalSection(&g_cacheCs);
+        g_cacheCsInit = true;
+    }
 }
 
 // MultiByteToWideChar wrapper; returns false on failure
@@ -58,16 +64,16 @@ bool Convert(UINT cp, DWORD flags, const char* s, int len, std::wstring* out)
     if (n <= 0) return false;
     out->assign((size_t)n, L'\0');
     int r = ::MultiByteToWideChar(cp, flags, s, len, &(*out)[0], n);
-    if (r <= 0) { out->clear(); return false; }
+    if (r <= 0) {
+        out->clear();
+        return false;
+    }
     out->resize((size_t)r);
     return true;
 }
 
 // True for the CJK code pages this plugin is usually configured with.
-bool IsCjkCodePage(UINT cp)
-{
-    return cp == 936 || cp == 950 || cp == 932 || cp == 949 || cp == 1361;
-}
+bool IsCjkCodePage(UINT cp) { return cp == 936 || cp == 950 || cp == 932 || cp == 949 || cp == 1361; }
 
 // Any ideograph or kana in the result. Used only to break ties.
 bool ContainsCjk(const std::wstring& s)
@@ -113,10 +119,15 @@ bool PreferLegacyCjk(UINT cp, const char* s, int len, std::wstring* out)
         bool accentedLatin = false;
         for (int i = 0; i < len; i++) {
             const unsigned char c = (unsigned char)s[i];
-            if (c < 0x80) ascii++; else high++;
+            if (c < 0x80) ascii++;
+            else
+                high++;
         }
         for (wchar_t c : *out) {
-            if (c >= 0x00A0 && c <= 0x024F) { accentedLatin = true; break; }
+            if (c >= 0x00A0 && c <= 0x024F) {
+                accentedLatin = true;
+                break;
+            }
         }
         if (accentedLatin || ascii <= high) return false;
     }
@@ -131,36 +142,24 @@ UINT MapHardEncoding(Encoding e)
 {
     switch (e) {
     case CHINESE_GB:
-    case GBK:
-        return 936;
-    case GB18030:
-        return ::IsValidCodePage(54936) ? 54936u : 936u;
+    case GBK: return 936;
+    case GB18030: return ::IsValidCodePage(54936) ? 54936u : 936u;
     case CHINESE_BIG5:
     case CHINESE_BIG5_CP950:
-    case BIG5_HKSCS:
-        return 950;
+    case BIG5_HKSCS: return 950;
     case JAPANESE_SHIFT_JIS:
     case JAPANESE_CP932:
     case KDDI_SHIFT_JIS:
     case DOCOMO_SHIFT_JIS:
-    case SOFTBANK_SHIFT_JIS:
-        return 932;
-    case JAPANESE_EUC_JP:
-        return ::IsValidCodePage(51932) ? 51932u : 0u;
-    case KOREAN_EUC_KR:
-        return 949;
-    case RUSSIAN_CP1251:
-        return 1251;
-    case RUSSIAN_KOI8_R:
-        return 20866;
-    case RUSSIAN_KOI8_RU:
-        return 21866;
-    case RUSSIAN_CP866:
-        return 866;
-    case UTF8:
-        return CP_UTF8;
-    default:
-        return 0;   // Latin1 / ASCII / everything else: keep the system default
+    case SOFTBANK_SHIFT_JIS: return 932;
+    case JAPANESE_EUC_JP: return ::IsValidCodePage(51932) ? 51932u : 0u;
+    case KOREAN_EUC_KR: return 949;
+    case RUSSIAN_CP1251: return 1251;
+    case RUSSIAN_KOI8_R: return 20866;
+    case RUSSIAN_KOI8_RU: return 21866;
+    case RUSSIAN_CP866: return 866;
+    case UTF8: return CP_UTF8;
+    default: return 0;   // Latin1 / ASCII / everything else: keep the system default
     }
 }
 
@@ -178,16 +177,17 @@ UINT MapSingleByteEncoding(Encoding e)
     case MSFT_CP1254: return 1254;   // Turkish
     case MSFT_CP1255: return 1255;   // Hebrew
     case MSFT_CP1256: return 1256;   // Arabic
-    case MSFT_CP1257: return 1257;   // Baltic
+    case MSFT_CP1257:
+        return 1257;   // Baltic
     // The sender is a Windows server, so its \"ANSI\" code page is the Windows-125x one. When
     // the detector names the ISO-8859 sibling instead - it does exactly that for Polish, calling
     // CP1250 bytes \"Latin2\" - the Windows page is the one that decodes the bytes correctly.
-    case ISO_8859_1:  return 1252;
-    case ISO_8859_2:  return 1250;   // Polish, Czech, Hungarian
-    case ISO_8859_5:  return 1251;   // Cyrillic
-    case ISO_8859_6:  return 1256;   // Arabic
-    case ISO_8859_7:  return 1253;   // Greek
-    case ISO_8859_9:  return 1254;   // Turkish
+    case ISO_8859_1: return 1252;
+    case ISO_8859_2: return 1250;    // Polish, Czech, Hungarian
+    case ISO_8859_5: return 1251;    // Cyrillic
+    case ISO_8859_6: return 1256;    // Arabic
+    case ISO_8859_7: return 1253;    // Greek
+    case ISO_8859_9: return 1254;    // Turkish
     case ISO_8859_15: return 1252;   // Western Europe with the euro sign
     default: return 0;
     }
@@ -198,9 +198,9 @@ UINT DetectSingleByteCodePage(const char* s, int len)
 {
     int consumed = 0;
     bool reliable = false;
-    const Encoding e = CompactEncDet::DetectEncoding(
-        s, len, nullptr, nullptr, nullptr, UNKNOWN_ENCODING, UNKNOWN_LANGUAGE,
-        CompactEncDet::QUERY_CORPUS, true, &consumed, &reliable);
+    const Encoding e =
+        CompactEncDet::DetectEncoding(s, len, nullptr, nullptr, nullptr, UNKNOWN_ENCODING, UNKNOWN_LANGUAGE,
+                                      CompactEncDet::QUERY_CORPUS, true, &consumed, &reliable);
     UINT cp = MapSingleByteEncoding(e);
     if (cp && !::IsValidCodePage(cp)) cp = 0;
     return cp;
@@ -210,15 +210,11 @@ UINT DetectHardCodePage(const char* s, int len)
 {
     int consumed = 0;
     bool reliable = false;
-    Encoding e = CompactEncDet::DetectEncoding(
-        s, len,
-        nullptr, nullptr, nullptr,          // no url / http / meta hints
-        UNKNOWN_ENCODING,
-        UNKNOWN_LANGUAGE,
-        CompactEncDet::QUERY_CORPUS,        // short queries: closest to TextDraw
-        true,                               // ignore 7-bit mail encodings
-        &consumed,
-        &reliable);
+    Encoding e = CompactEncDet::DetectEncoding(s, len, nullptr, nullptr, nullptr,   // no url / http / meta hints
+                                               UNKNOWN_ENCODING, UNKNOWN_LANGUAGE,
+                                               CompactEncDet::QUERY_CORPUS,   // short queries: closest to TextDraw
+                                               true,                          // ignore 7-bit mail encodings
+                                               &consumed, &reliable);
     (void)reliable;
 
     UINT cp = MapHardEncoding(e);
@@ -226,7 +222,7 @@ UINT DetectHardCodePage(const char* s, int len)
     return cp;
 }
 
-} // namespace
+}   // namespace
 
 // ---------------------------------------------------------------------------
 UINT ResolveCodePage()
@@ -241,21 +237,21 @@ std::wstring CodePageName(UINT cp)
     // Use our own English names first: GetCPInfoExW returns a localized name
     // (e.g. the Chinese "GBK" label), and the log must stay English everywhere.
     switch (cp) {
-    case 936:   return L"GBK (Simplified Chinese)";
-    case 950:   return L"Big5 (Traditional Chinese)";
-    case 932:   return L"Shift-JIS (Japanese)";
-    case 949:   return L"EUC-KR (Korean)";
-    case 874:   return L"TIS-620 (Thai)";
-    case 866:   return L"CP866 (DOS Cyrillic)";
-    case 1250:  return L"CP1250 (Central Europe)";
-    case 1251:  return L"CP1251 (Cyrillic)";
-    case 1252:  return L"CP1252 (Western Europe)";
-    case 1253:  return L"CP1253 (Greek)";
-    case 1254:  return L"CP1254 (Turkish)";
-    case 1255:  return L"CP1255 (Hebrew)";
-    case 1256:  return L"CP1256 (Arabic)";
-    case 1257:  return L"CP1257 (Baltic)";
-    case 1258:  return L"CP1258 (Vietnamese)";
+    case 936: return L"GBK (Simplified Chinese)";
+    case 950: return L"Big5 (Traditional Chinese)";
+    case 932: return L"Shift-JIS (Japanese)";
+    case 949: return L"EUC-KR (Korean)";
+    case 874: return L"TIS-620 (Thai)";
+    case 866: return L"CP866 (DOS Cyrillic)";
+    case 1250: return L"CP1250 (Central Europe)";
+    case 1251: return L"CP1251 (Cyrillic)";
+    case 1252: return L"CP1252 (Western Europe)";
+    case 1253: return L"CP1253 (Greek)";
+    case 1254: return L"CP1254 (Turkish)";
+    case 1255: return L"CP1255 (Hebrew)";
+    case 1256: return L"CP1256 (Arabic)";
+    case 1257: return L"CP1257 (Baltic)";
+    case 1258: return L"CP1258 (Vietnamese)";
     case 54936: return L"GB18030";
     case 20866: return L"KOI8-R";
     case 21866: return L"KOI8-U";
@@ -279,22 +275,22 @@ std::wstring CodePageName(UINT cp)
 const wchar_t* ProbeStringForCp(UINT cp)
 {
     switch (cp) {
-    case 936:  return L"\u4E2D\u6587\u6D4B\u8BD5\u6B66\u4FA0";   // GBK
-    case 950:  return L"\u4E2D\u6587\u6E2C\u8A66\u6B66\u4FE0";   // Big5
-    case 932:  return L"\u65E5\u672C\u8A9E\u30C6\u30B9\u30C8";   // Shift-JIS
-    case 949:  return L"\uD55C\uAD6D\uC5B4\uD14C\uC2A4\uD2B8";   // EUC-KR
-    case 874:  return L"\u0E01\u0E02\u0E04\u0E07\u0E08\u0E09";   // Thai
-    case 1250: return L"\u00C1\u010C\u010E\u00C9\u011A\u00CD";   // Central Europe
-    case 1251: return L"\u0410\u0411\u0412\u0413\u0414\u0415\u0416"; // Cyrillic
-    case 866:  return L"\u0410\u0411\u0412\u0413\u0414\u0415\u0416"; // DOS Cyrillic
-    case 1253: return L"\u0391\u0392\u0393\u0394\u0395\u0396";   // Greek
-    case 1254: return L"\u011E\u0130\u015E\u00C7\u00D6\u00DC";   // Turkish
-    case 1255: return L"\u05D0\u05D1\u05D2\u05D3\u05D4\u05D5";   // Hebrew
-    case 1256: return L"\u0627\u0628\u062A\u062B\u062C\u062D";   // Arabic
-    case 1257: return L"\u0104\u010C\u0118\u0116\u012E\u0160";   // Baltic
-    case 1258: return L"\u0102\u00C2\u00CA\u00D4\u01A0";         // Vietnamese
-    case 1252: return L"\u00C1\u00C9\u00CD\u00D3\u00DA\u00D1";   // Western Europe
-    default:   return nullptr;
+    case 936: return L"\u4E2D\u6587\u6D4B\u8BD5\u6B66\u4FA0";          // GBK
+    case 950: return L"\u4E2D\u6587\u6E2C\u8A66\u6B66\u4FE0";          // Big5
+    case 932: return L"\u65E5\u672C\u8A9E\u30C6\u30B9\u30C8";          // Shift-JIS
+    case 949: return L"\uD55C\uAD6D\uC5B4\uD14C\uC2A4\uD2B8";          // EUC-KR
+    case 874: return L"\u0E01\u0E02\u0E04\u0E07\u0E08\u0E09";          // Thai
+    case 1250: return L"\u00C1\u010C\u010E\u00C9\u011A\u00CD";         // Central Europe
+    case 1251: return L"\u0410\u0411\u0412\u0413\u0414\u0415\u0416";   // Cyrillic
+    case 866: return L"\u0410\u0411\u0412\u0413\u0414\u0415\u0416";    // DOS Cyrillic
+    case 1253: return L"\u0391\u0392\u0393\u0394\u0395\u0396";         // Greek
+    case 1254: return L"\u011E\u0130\u015E\u00C7\u00D6\u00DC";         // Turkish
+    case 1255: return L"\u05D0\u05D1\u05D2\u05D3\u05D4\u05D5";         // Hebrew
+    case 1256: return L"\u0627\u0628\u062A\u062B\u062C\u062D";         // Arabic
+    case 1257: return L"\u0104\u010C\u0118\u0116\u012E\u0160";         // Baltic
+    case 1258: return L"\u0102\u00C2\u00CA\u00D4\u01A0";               // Vietnamese
+    case 1252: return L"\u00C1\u00C9\u00CD\u00D3\u00DA\u00D1";         // Western Europe
+    default: return nullptr;
     }
 }
 
@@ -310,7 +306,10 @@ std::wstring ToWide(const char* s, int len)
     // 1) pure ASCII: widen directly (all ANSI code pages agree on 0x00-0x7F)
     bool ascii = true;
     for (int i = 0; i < len; i++) {
-        if ((unsigned char)s[i] >= 0x80) { ascii = false; break; }
+        if ((unsigned char)s[i] >= 0x80) {
+            ascii = false;
+            break;
+        }
     }
     if (ascii) return std::wstring(s, s + len);
 
@@ -356,8 +355,9 @@ std::wstring ToWide(const char* s, int len)
 
     if (!done && g_detectCharset && g_codePage == 0) {
         UINT cp = DetectHardCodePage(s, len);
-        if (cp == CP_UTF8)  done = Convert(CP_UTF8, 0, s, len, &out);
-        else if (cp)        done = Convert(cp, 0, s, len, &out);
+        if (cp == CP_UTF8) done = Convert(CP_UTF8, 0, s, len, &out);
+        else if (cp)
+            done = Convert(cp, 0, s, len, &out);
     }
 
     // A server that sends Spanish, Polish or Arabic bytes sends the ANSI code page of the
@@ -369,8 +369,7 @@ std::wstring ToWide(const char* s, int len)
         for (int i = 0; i < len && !hasHigh; i++)
             if ((unsigned char)s[i] >= 0x80) hasHigh = true;
         if (hasHigh) {
-            const UINT cp = (g_singleBytePolicy > 1) ? (UINT)g_singleBytePolicy
-                                                     : DetectSingleByteCodePage(s, len);
+            const UINT cp = (g_singleBytePolicy > 1) ? (UINT)g_singleBytePolicy : DetectSingleByteCodePage(s, len);
             if (cp && cp != CP_UTF8 && ::IsValidCodePage(cp)) {
                 done = Convert(cp, 0, s, len, &out);
                 // The guess is worth seeing when it fires: it is the one decision that can turn a
@@ -389,13 +388,13 @@ std::wstring ToWide(const char* s, int len)
     if (!done) {
         UINT cp = ResolveCodePage();
         if (cp == CP_UTF8) done = Convert(CP_UTF8, 0, s, len, &out);
-        else               done = Convert(cp, 0, s, len, &out);
+        else
+            done = Convert(cp, 0, s, len, &out);
     }
 
     if (!done) {
         // last resort: never return an empty string
-        if (!Convert(::GetACP(), 0, s, len, &out))
-            out.assign((size_t)len, L'\uFFFD');
+        if (!Convert(::GetACP(), 0, s, len, &out)) out.assign((size_t)len, L'\uFFFD');
     }
 
     // 4) store in the cache
@@ -415,7 +414,3 @@ std::wstring ToWideCp(UINT cp, const char* s, int len)
     if (!Convert(cp, 0, s, len, &out)) out.clear();
     return out;
 }
-
-
-
-

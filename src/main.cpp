@@ -1,7 +1,6 @@
 // ---------------------------------------------------------------------------
 // main.cpp - DllMain + initialization thread
 
-
 //   DllMain only calls DisableThreadLibraryCalls + CreateThread: the loader lock
 //   is held while LoadLibrary runs, so no real work may happen in there.
 // ---------------------------------------------------------------------------
@@ -9,19 +8,15 @@
 #include <cstdio>
 
 static HMODULE g_self = nullptr;
-static HANDLE  g_stop = nullptr;      // set on unload: every helper thread waits on it
-
+static HANDLE g_stop = nullptr;   // set on unload: every helper thread waits on it
 
 // True once the module is being unloaded. The font probe walks every installed face,
 // which can take seconds on a cold cache; polling this keeps DllMain's wait from
 // timing out with the thread still inside our code.
-bool StopRequested()
-{
-    return g_stop && ::WaitForSingleObject(g_stop, 0) == WAIT_OBJECT_0;
-}
-static HANDLE  g_initThread = nullptr;
-static HANDLE  g_watchThread = nullptr;
-static bool    TryAttachSamp();      // defined below, used by the watchdog too
+bool StopRequested() { return g_stop && ::WaitForSingleObject(g_stop, 0) == WAIT_OBJECT_0; }
+static HANDLE g_initThread = nullptr;
+static HANDLE g_watchThread = nullptr;
+static bool TryAttachSamp();   // defined below, used by the watchdog too
 
 static volatile LONG g_probeDepth = 0;   // inside the device probe, not a real crash
 
@@ -52,7 +47,7 @@ static IDirect3DDevice9* SafeGetDevice()
 #include <dbghelp.h>
 
 static HANDLE g_crashLog = INVALID_HANDLE_VALUE;
-static DWORD  g_gameBase = 0;
+static DWORD g_gameBase = 0;
 
 static void CrashWrite(const char* s)
 {
@@ -65,11 +60,15 @@ static void CrashWrite(const char* s)
 // otherwise nothing (the caller prints the raw value).
 static const char* DescribeAddress(DWORD a, DWORD* outRva)
 {
-    struct Mod { DWORD base; DWORD size; const char* name; };
+    struct Mod {
+        DWORD base;
+        DWORD size;
+        const char* name;
+    };
     const Mod mods[] = {
-        { (DWORD)g_self,      0x400000, "samp-unicode" },
-        { (DWORD)g_gameBase,  0x800000, "gta_sa"   },
-        { (DWORD)g_sampBase,  0x200000, "samp" },
+        { (DWORD)g_self, 0x400000, "samp-unicode" },
+        { (DWORD)g_gameBase, 0x800000, "gta_sa" },
+        { (DWORD)g_sampBase, 0x200000, "samp" },
     };
     for (const Mod& m : mods) {
         if (m.base && a >= m.base && a < m.base + m.size) {
@@ -86,7 +85,8 @@ static void CrashDump(const char* where, DWORD fault, DWORD esp)
     DWORD rva = 0;
     const char* mod = DescribeAddress(fault, &rva);
     if (mod) wsprintfA(line, "crash: %s at %08X (%s+%X)\r\n", where, fault, mod, rva);
-    else     wsprintfA(line, "crash: %s at %08X\r\n", where, fault);
+    else
+        wsprintfA(line, "crash: %s at %08X\r\n", where, fault);
     CrashWrite(line);
 
     // Return addresses still on the stack: enough to rebuild the call chain by hand.
@@ -109,8 +109,7 @@ static LONG CALLBACK OnAccessViolation(EXCEPTION_POINTERS* info)
     if (er->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;
     if (g_probeDepth > 0) return EXCEPTION_CONTINUE_SEARCH;   // expected: device probe
     const CONTEXT* ctx = info->ContextRecord;
-    CrashDump("access violation", (DWORD)(DWORD_PTR)er->ExceptionAddress,
-              (DWORD)ctx->Esp);
+    CrashDump("access violation", (DWORD)(DWORD_PTR)er->ExceptionAddress, (DWORD)ctx->Esp);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -119,7 +118,7 @@ static LONG WINAPI OnUnhandled(EXCEPTION_POINTERS* info)
     const EXCEPTION_RECORD* er = info ? info->ExceptionRecord : nullptr;
     DWORD code = er ? er->ExceptionCode : 0;
     DWORD addr = er ? (DWORD)(DWORD_PTR)er->ExceptionAddress : 0;
-    DWORD esp  = (info && info->ContextRecord) ? (DWORD)info->ContextRecord->Esp : 0;
+    DWORD esp = (info && info->ContextRecord) ? (DWORD)info->ContextRecord->Esp : 0;
     char line[128];
     wsprintfA(line, "unhandled exception %08X at %08X\r\n", code, addr);
     CrashWrite(line);
@@ -135,8 +134,7 @@ static void CrashReporterStart()
     const size_t slash = logPath.find_last_of(L'\\');
     if (slash != std::wstring::npos) logPath = logPath.substr(0, slash + 1);
     logPath += L"samp-unicode-crash.log";
-    g_crashLog = ::CreateFileW(logPath.c_str(), FILE_APPEND_DATA,
-                               FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+    g_crashLog = ::CreateFileW(logPath.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                                OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     g_gameBase = (DWORD)(DWORD_PTR)::GetModuleHandleA(nullptr);
     const PVOID veh = ::AddVectoredExceptionHandler(1, OnAccessViolation);
@@ -156,8 +154,7 @@ static DWORD WINAPI WatchdogThread(LPVOID)
         const HMODULE sampNow = ::GetModuleHandleA("samp.dll");
         if (g_sampBase && !sampGone && sampNow != g_sampBase) {
             sampGone = true;
-            LogW(L"samp.dll disappeared (%p -> %p): hooks left behind",
-                 (void*)g_sampBase, (void*)sampNow);
+            LogW(L"samp.dll disappeared (%p -> %p): hooks left behind", (void*)g_sampBase, (void*)sampNow);
         }
         IDirect3DDevice9* dev = SafeGetDevice();
         if (!g_sampBase && TryAttachSamp()) LogW(L"samp.dll appeared, hooks installed");
@@ -192,8 +189,7 @@ static bool TryAttachSamp()
     LogW(L"samp.dll base=%p", (void*)samp);
     {
         wchar_t modPath[MAX_PATH] = { 0 };
-        if (::GetModuleFileNameW((HMODULE)samp, modPath, MAX_PATH))
-            LogW(L"samp.dll file: %s", modPath);
+        if (::GetModuleFileNameW((HMODULE)samp, modPath, MAX_PATH)) LogW(L"samp.dll file: %s", modPath);
         else
             LogW(L"samp.dll file: (GetModuleFileName failed, error %lu)", ::GetLastError());
     }
@@ -229,7 +225,7 @@ static bool TryAttachSamp()
     // installed on its own: the encoder hook is diagnostics only and a missing
     // signature there must not take the working path down with it.
     if (g_cfg.menuEnabled) HookMenuShow();
-    if (g_cfg.menuEnabled) HookMenu();        // diagnostics, harmless when missing
+    if (g_cfg.menuEnabled) HookMenu();   // diagnostics, harmless when missing
     if (g_cfg.menuEnabled) HookPrintString();
     return true;
 }
@@ -250,8 +246,8 @@ static DWORD WINAPI InitThread(LPVOID)
         SYSTEMTIME st = {};
         const DWORD t = GetImageTimestamp(g_self);
         if (t && UtcStampToLocal(t, &st)) {
-            LogW(L"samp-unicode %S (build %04u-%02u-%02u %02u:%02u:%02u)",
-                 SAMP_UNICODE_VERSION, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+            LogW(L"samp-unicode %S (build %04u-%02u-%02u %02u:%02u:%02u)", SAMP_UNICODE_VERSION, st.wYear, st.wMonth,
+                 st.wDay, st.wHour, st.wMinute, st.wSecond);
         } else {
             LogW(L"samp-unicode %S (build %S %S)", SAMP_UNICODE_VERSION, __DATE__, __TIME__);
         }
@@ -276,8 +272,11 @@ static DWORD WINAPI InitThread(LPVOID)
     for (int i = 0; i < 8 && !gotDev; i++) {
         if (g_stop && ::WaitForSingleObject(g_stop, 0) == WAIT_OBJECT_0) return 0;   // unloading
         IDirect3DDevice9* dev = SafeGetDevice();
-        if (dev) { RenderHookDevice(dev); gotDev = true; }
-        else ::Sleep(500);
+        if (dev) {
+            RenderHookDevice(dev);
+            gotDev = true;
+        } else
+            ::Sleep(500);
     }
     if (!gotDev) LogW(L"device not ready yet, the watchdog will keep checking");
 
@@ -309,11 +308,17 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
         // back into code that is about to be unmapped.
         if (g_stop) ::SetEvent(g_stop);
         bool initParked = true;
-        if (g_initThread)  { initParked = ::WaitForSingleObject(g_initThread, 3000) == WAIT_OBJECT_0;
-                             ::CloseHandle(g_initThread);  g_initThread = nullptr; }
+        if (g_initThread) {
+            initParked = ::WaitForSingleObject(g_initThread, 3000) == WAIT_OBJECT_0;
+            ::CloseHandle(g_initThread);
+            g_initThread = nullptr;
+        }
         bool watchParked = true;
-        if (g_watchThread) { watchParked = ::WaitForSingleObject(g_watchThread, 3000) == WAIT_OBJECT_0;
-                             ::CloseHandle(g_watchThread); g_watchThread = nullptr; }
+        if (g_watchThread) {
+            watchParked = ::WaitForSingleObject(g_watchThread, 3000) == WAIT_OBJECT_0;
+            ::CloseHandle(g_watchThread);
+            g_watchThread = nullptr;
+        }
         const bool parked = initParked && watchParked;
         // A thread that did not stop may still be inside TryAttachSamp or the hooks:
         // unpatching under it would hand it code that is about to be unmapped, so
@@ -323,13 +328,9 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
         } else {
             // Name the one that is still running: the init thread and the watchdog
             // wait on the same event but in different loops.
-            LogW(L"a helper thread did not stop (%s), hooks left in place",
-                 initParked ? L"watchdog" : L"init");
-
+            LogW(L"a helper thread did not stop (%s), hooks left in place", initParked ? L"watchdog" : L"init");
         }
         FontsUnload();   // drop the private font registrations and unlock the files
     }
     return TRUE;
 }
-
-

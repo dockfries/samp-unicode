@@ -12,8 +12,9 @@
 // ---------------------------------------------------------------------------
 // Big-endian readers
 // ---------------------------------------------------------------------------
-static inline WORD  RD16(const BYTE* p) { return (WORD)((p[0] << 8) | p[1]); }
-static inline DWORD RD32(const BYTE* p) { return ((DWORD)p[0] << 24) | ((DWORD)p[1] << 16) | ((DWORD)p[2] << 8) | p[3]; }
+static inline WORD RD16(const BYTE* p) { return (WORD)((p[0] << 8) | p[1]); }
+static inline DWORD RD32(const BYTE* p)
+{ return ((DWORD)p[0] << 24) | ((DWORD)p[1] << 16) | ((DWORD)p[2] << 8) | p[3]; }
 
 static bool ReadFileBytes(const std::wstring& path, std::vector<BYTE>& out)
 {
@@ -23,7 +24,10 @@ static bool ReadFileBytes(const std::wstring& path, std::vector<BYTE>& out)
     ::fseek(fp, 0, SEEK_END);
     long n = ::ftell(fp);
     ::fseek(fp, 0, SEEK_SET);
-    if (n <= 0 || n > (long)(64u * 1024u * 1024u)) { ::fclose(fp); return false; }
+    if (n <= 0 || n > (long)(64u * 1024u * 1024u)) {
+        ::fclose(fp);
+        return false;
+    }
     out.resize((size_t)n);
     bool ok = ::fread(out.data(), 1, (size_t)n, fp) == (size_t)n;
     ::fclose(fp);
@@ -38,8 +42,7 @@ static std::wstring ReadNameFromFont(const std::vector<BYTE>& f, size_t fontOff)
     if (fontOff + 12 > f.size()) return std::wstring();
     const BYTE* base = f.data() + fontOff;
     DWORD tag = RD32(base);
-    if (tag != 0x00010000 && tag != 0x4F54544F /*OTTO*/ && tag != 0x74727565 /*true*/)
-        return std::wstring();
+    if (tag != 0x00010000 && tag != 0x4F54544F /*OTTO*/ && tag != 0x74727565 /*true*/) return std::wstring();
 
     WORD numTables = RD16(base + 4);
     DWORD nameOff = 0;
@@ -61,8 +64,8 @@ static std::wstring ReadNameFromFont(const std::vector<BYTE>& f, size_t fontOff)
     // GDI matches faces by family, so the family has to win: a full name with a
     // style suffix in it does not exist as a face and CreateFont would silently
     // substitute something else.
-    std::wstring family;  // nameID 1, preferred
-    std::wstring full;    // nameID 4, only when a font has no family record
+    std::wstring family;   // nameID 1, preferred
+    std::wstring full;     // nameID 4, only when a font has no family record
     for (WORD i = 0; i < count; i++) {
         const BYTE* r = nt + 6 + (size_t)i * 12;
         if (r + 12 > f.data() + f.size()) break;
@@ -77,8 +80,7 @@ static std::wstring ReadNameFromFont(const std::vector<BYTE>& f, size_t fontOff)
         std::wstring val;
         if (platform == 3 || platform == 0) {
             val.assign(len / 2, L'\0');
-            for (WORD k = 0; k < len / 2; k++)
-                val[k] = (wchar_t)((s[k * 2] << 8) | s[k * 2 + 1]);
+            for (WORD k = 0; k < len / 2; k++) val[k] = (wchar_t)((s[k * 2] << 8) | s[k * 2 + 1]);
         } else if (platform == 1) {
             val.assign(len, L'\0');
             for (WORD k = 0; k < len; k++) val[k] = (wchar_t)s[k];
@@ -136,21 +138,28 @@ static bool FaceHasGlyphs(const std::wstring& face, const wchar_t* probe)
     if (!dc) return false;
 
     LOGFONTW lf = {};
-    lf.lfHeight  = -20;
-    lf.lfWeight  = FW_NORMAL;
+    lf.lfHeight = -20;
+    lf.lfWeight = FW_NORMAL;
     lf.lfCharSet = DEFAULT_CHARSET;
     lf.lfQuality = ANTIALIASED_QUALITY;
     ::lstrcpynW(lf.lfFaceName, face.c_str(), 32);
 
     HFONT fn = ::CreateFontIndirectW(&lf);
-    if (!fn) { ::DeleteDC(dc); return false; }
+    if (!fn) {
+        ::DeleteDC(dc);
+        return false;
+    }
     HGDIOBJ old = ::SelectObject(dc, fn);
 
     WORD idx[16] = { 0 };
     DWORD r = ::GetGlyphIndicesW(dc, probe, probeLen, idx, GGI_MARK_NONEXISTING_GLYPHS);
     bool ok = (r != (DWORD)-1);
     if (ok) {
-        for (int i = 0; i < probeLen; i++) if (idx[i] == 0xFFFF) { ok = false; break; }
+        for (int i = 0; i < probeLen; i++)
+            if (idx[i] == 0xFFFF) {
+                ok = false;
+                break;
+            }
     }
 
     ::SelectObject(dc, old);
@@ -205,23 +214,22 @@ static bool FaceExists(const std::wstring& face)
 // family or font file in the INI wins over all of this.
 // ---------------------------------------------------------------------------
 static const wchar_t* kRoleCandidates[kFontRoleCount][8] = {
-    { L"Old English Text MT", L"Blackadder ITC", L"Cloister Black", L"UnifrakturCook",
-      L"UnifrakturMaguntia", L"Grenze Gotisch", L"Pirata One", L"Uncial Antiqua" },
+    { L"Old English Text MT", L"Blackadder ITC", L"Cloister Black", L"UnifrakturCook", L"UnifrakturMaguntia",
+      L"Grenze Gotisch", L"Pirata One", L"Uncial Antiqua" },
     { L"Arial", L"Helvetica", L"Liberation Sans", L"Segoe UI", L"Microsoft Sans Serif" },
-    { L"Bahnschrift", L"Bank Gothic", L"Microgramma", L"Eurostile",
-      L"Franklin Gothic Medium", L"Arial" },
+    { L"Bahnschrift", L"Bank Gothic", L"Microgramma", L"Eurostile", L"Franklin Gothic Medium", L"Arial" },
     { L"Impact", L"Haettenschweiler", L"Arial Black", L"Arial" },
 };
 
 static const wchar_t* kRoleFallback[kFontRoleCount] = {
-    L"Times New Roman",        // closest stock face to a blackletter
+    L"Times New Roman",   // closest stock face to a blackletter
     L"Arial",
     L"Franklin Gothic Medium",
     L"Impact",
 };
 
-static bool ResolvePath(std::wstring& inout);   // defined below
-static bool FileExists(const std::wstring& p);  // defined below
+static bool ResolvePath(std::wstring& inout);    // defined below
+static bool FileExists(const std::wstring& p);   // defined below
 
 static bool IsFontFile(const std::wstring& s)
 {
@@ -250,8 +258,7 @@ static bool LoadFaceFile(const std::wstring& path, std::wstring* faceOut)
 {
     // [font] face picks the family by hand: some collections (simsun.ttc) carry no
     // usable name record, and then only the caller knows the right one.
-    std::wstring fam = g_cfg.fontFace.empty() ? ParseFontFamily(path, g_cfg.collectionIndex)
-                                              : g_cfg.fontFace;
+    std::wstring fam = g_cfg.fontFace.empty() ? ParseFontFamily(path, g_cfg.collectionIndex) : g_cfg.fontFace;
     if (fam.empty()) {
         LogW(L"font file %s: cannot read the family name (set [font] face = to name it)", path.c_str());
         return false;
@@ -309,9 +316,15 @@ static void ResolveRoleFace(int role)
     // 3) closest installed face, 4) shape-appropriate fallback
     for (int i = 0; i < 8; i++) {
         const wchar_t* cand = kRoleCandidates[role][i];
-        if (cand && *cand && FaceExists(cand)) { g_fontFaces[role] = cand; return; }
+        if (cand && *cand && FaceExists(cand)) {
+            g_fontFaces[role] = cand;
+            return;
+        }
     }
-    if (FaceExists(kRoleFallback[role])) { g_fontFaces[role] = kRoleFallback[role]; return; }
+    if (FaceExists(kRoleFallback[role])) {
+        g_fontFaces[role] = kRoleFallback[role];
+        return;
+    }
 
     g_fontFaces[role] = g_fontFaces[kFontDefault];
 }
@@ -319,28 +332,21 @@ static void ResolveRoleFace(int role)
 // ---------------------------------------------------------------------------
 // Candidate paths
 // ---------------------------------------------------------------------------
-static void AddCandidate(std::vector<std::wstring>& v, const std::wstring& dir,
-                         const std::wstring& name)
+static void AddCandidate(std::vector<std::wstring>& v, const std::wstring& dir, const std::wstring& name)
 {
     std::wstring p = dir + name;
     if (std::find(v.begin(), v.end(), p) == v.end()) v.push_back(p);
 }
 
-static bool FileExists(const std::wstring& p)
-{
-    return ::GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES;
-}
+static bool FileExists(const std::wstring& p) { return ::GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
 
 // samp-unicode-font0.ttf (and the shorter font0.ttf) are the per-TextDrawFont
 // faces; they carry no CJK, so the display-font scan must not pick them up.
 static bool IsRoleFile(const std::wstring& name)
 {
     const std::wstring stem = g_pluginStem + L"-font";
-    if (name.size() >= stem.size() && _wcsnicmp(name.c_str(), stem.c_str(), stem.size()) == 0)
-        return true;
-    if (name.size() >= 5 && _wcsnicmp(name.c_str(), L"font", 4) == 0 &&
-        name[4] >= L'0' && name[4] <= L'9')
-        return true;
+    if (name.size() >= stem.size() && _wcsnicmp(name.c_str(), stem.c_str(), stem.size()) == 0) return true;
+    if (name.size() >= 5 && _wcsnicmp(name.c_str(), L"font", 4) == 0 && name[4] >= L'0' && name[4] <= L'9') return true;
     return false;
 }
 
@@ -348,8 +354,7 @@ static bool ResolvePath(std::wstring& inout)
 {
     if (inout.empty()) return false;
 
-    const bool absolute = inout.find(L':') != std::wstring::npos ||
-                          (!inout.empty() && inout[0] == L'\\');
+    const bool absolute = inout.find(L':') != std::wstring::npos || (!inout.empty() && inout[0] == L'\\');
     if (absolute) return FileExists(inout);
 
     // A relative path is looked up next to the plugin first - with modloader
@@ -371,7 +376,10 @@ static bool ResolvePath(std::wstring& inout)
     for (const auto& dir : dirs) {
         if (dir.empty()) continue;
         std::wstring p = dir + inout;
-        if (FileExists(p)) { inout = p; return true; }
+        if (FileExists(p)) {
+            inout = p;
+            return true;
+        }
     }
     return FileExists(inout);   // finally as given, i.e. the working directory
 }
@@ -392,78 +400,78 @@ static bool ResolvePath(std::wstring& inout)
 // machines that have several.
 // ---------------------------------------------------------------------------
 enum : unsigned {
-    kSc    = 1u << 0,   // simplified Chinese
-    kTc    = 1u << 1,   // traditional Chinese
-    kJa    = 1u << 2,   // Japanese
-    kKo    = 1u << 3,   // Korean
+    kSc = 1u << 0,   // simplified Chinese
+    kTc = 1u << 1,   // traditional Chinese
+    kJa = 1u << 2,   // Japanese
+    kKo = 1u << 3,   // Korean
     kLatin = 1u << 4,
-    kCjk   = kSc | kTc | kJa | kKo,
+    kCjk = kSc | kTc | kJa | kKo,
 };
 
 struct FaceEntry {
     const wchar_t* name;
-    unsigned       scripts;
-    bool           serif;
+    unsigned scripts;
+    bool serif;
 };
 
 static const FaceEntry kFaces[] = {
     // --- script specific: wrong shapes are worse than a different look ---
-    { L"Yu Gothic",             kJa,          false },
-    { L"Meiryo",                kJa,          false },
-    { L"MS Gothic",             kJa,          true  },
-    { L"Malgun Gothic",         kKo,          false },
-    { L"Gulim",                 kKo,          true  },
-    { L"Microsoft JhengHei",    kTc,          false },
-    { L"MingLiU",               kTc,          true  },
+    { L"Yu Gothic", kJa, false },
+    { L"Meiryo", kJa, false },
+    { L"MS Gothic", kJa, true },
+    { L"Malgun Gothic", kKo, false },
+    { L"Gulim", kKo, true },
+    { L"Microsoft JhengHei", kTc, false },
+    { L"MingLiU", kTc, true },
 
     // --- simplified Chinese, sans: quality first, then the OS faces ---
-    { L"Noto Sans SC",          kSc,          false },
-    { L"Noto Sans CJK SC",      kSc,          false },   // same face, other install name
-    { L"Source Han Sans SC",    kSc,          false },
-    { L"Source Han Sans CN",    kSc,          false },
-    { L"Microsoft YaHei",       kSc,          false },
-    { L"Microsoft YaHei UI",    kSc,          false },
-    { L"PingFang SC",           kSc,          false },
-    { L"Hiragino Sans GB",      kSc,          false },
-    { L"HarmonyOS Sans SC",     kSc,          false },
-    { L"MiSans",                kSc,          false },
-    { L"WenQuanYi Micro Hei",   kSc,          false },
-    { L"SimHei",                kSc,          false },
-    { L"DengXian",              kSc,          false },
+    { L"Noto Sans SC", kSc, false },
+    { L"Noto Sans CJK SC", kSc, false },   // same face, other install name
+    { L"Source Han Sans SC", kSc, false },
+    { L"Source Han Sans CN", kSc, false },
+    { L"Microsoft YaHei", kSc, false },
+    { L"Microsoft YaHei UI", kSc, false },
+    { L"PingFang SC", kSc, false },
+    { L"Hiragino Sans GB", kSc, false },
+    { L"HarmonyOS Sans SC", kSc, false },
+    { L"MiSans", kSc, false },
+    { L"WenQuanYi Micro Hei", kSc, false },
+    { L"SimHei", kSc, false },
+    { L"DengXian", kSc, false },
 
     // --- simplified Chinese, serif ---
-    { L"Noto Serif SC",         kSc,          true  },
-    { L"Source Han Serif SC",   kSc,          true  },
-    { L"Source Han Serif CN",   kSc,          true  },
-    { L"Songti SC",             kSc,          true  },
-    { L"SimSun",                kSc,          true  },
-    { L"NSimSun",               kSc,          true  },
-    { L"KaiTi",                 kSc,          true  },
-    { L"FangSong",              kSc | kTc,    true  },
+    { L"Noto Serif SC", kSc, true },
+    { L"Source Han Serif SC", kSc, true },
+    { L"Source Han Serif CN", kSc, true },
+    { L"Songti SC", kSc, true },
+    { L"SimSun", kSc, true },
+    { L"NSimSun", kSc, true },
+    { L"KaiTi", kSc, true },
+    { L"FangSong", kSc | kTc, true },
 
     // --- Latin base, also the last resort for a CJK page ---
-    { L"Arial",                 kLatin,       false },
-    { L"Tahoma",                kLatin,       false },
-    { L"Segoe UI",              kLatin,       false },
-    { L"Microsoft Sans Serif",  kLatin,       false },
-    { L"Verdana",               kLatin,       false },
-    { L"Calibri",               kLatin,       false },
-    { L"Times New Roman",       kLatin,       true  },
+    { L"Arial", kLatin, false },
+    { L"Tahoma", kLatin, false },
+    { L"Segoe UI", kLatin, false },
+    { L"Microsoft Sans Serif", kLatin, false },
+    { L"Verdana", kLatin, false },
+    { L"Calibri", kLatin, false },
+    { L"Times New Roman", kLatin, true },
 
     // --- wide coverage, used only when nothing else fits ---
-    { L"Arial Unicode MS",      kLatin | kCjk, false },
+    { L"Arial Unicode MS", kLatin | kCjk, false },
 };
 
 // Code page -> the scripts that must not be rendered with a fallback face.
 static unsigned ScriptsForCodePage(UINT cp)
 {
     switch (cp) {
-        case 936:  return kSc;
-        case 950:  return kTc;
-        case 932:  return kJa;
-        case 949:  return kKo;
-        case 65001: return kSc;      // UTF-8: the content decides, SC is the safest guess
-        default:   return kLatin;
+    case 936: return kSc;
+    case 950: return kTc;
+    case 932: return kJa;
+    case 949: return kKo;
+    case 65001: return kSc;   // UTF-8: the content decides, SC is the safest guess
+    default: return kLatin;
     }
 }
 
@@ -497,11 +505,13 @@ static std::vector<std::wstring> SplitFamilyList(const std::wstring& s)
     auto flush = [&]() {
         size_t b = part.find_first_not_of(L" \t");
         size_t e = part.find_last_not_of(L" \t");
-        if (b == std::wstring::npos) { part.clear(); return; }
+        if (b == std::wstring::npos) {
+            part.clear();
+            return;
+        }
         std::wstring one = part.substr(b, e - b + 1);
         // strip one matching pair of surrounding quotes
-        if (one.size() >= 2 && (one.front() == L'"' || one.front() == L'\'') &&
-            one.back() == one.front()) {
+        if (one.size() >= 2 && (one.front() == L'"' || one.front() == L'\'') && one.back() == one.front()) {
             one = one.substr(1, one.size() - 2);
         }
         if (!one.empty()) out.push_back(one);
@@ -514,8 +524,15 @@ static std::vector<std::wstring> SplitFamilyList(const std::wstring& s)
             if (c == quote) quote = 0;
             continue;
         }
-        if (c == L'"' || c == L'\'') { quote = c; part.push_back(c); continue; }
-        if (c == L',') { flush(); continue; }
+        if (c == L'"' || c == L'\'') {
+            quote = c;
+            part.push_back(c);
+            continue;
+        }
+        if (c == L',') {
+            flush();
+            continue;
+        }
         part.push_back(c);
     }
     flush();
@@ -523,13 +540,8 @@ static std::vector<std::wstring> SplitFamilyList(const std::wstring& s)
 }
 
 static bool IsGenericSans(const std::wstring& n)
-{
-    return n == L"sans-serif" || n == L"system-ui" || n == L"ui-sans-serif";
-}
-static bool IsGenericSerif(const std::wstring& n)
-{
-    return n == L"serif" || n == L"ui-serif";
-}
+{ return n == L"sans-serif" || n == L"system-ui" || n == L"ui-sans-serif"; }
+static bool IsGenericSerif(const std::wstring& n) { return n == L"serif" || n == L"ui-serif"; }
 
 static bool ResolveDefaultFace(const wchar_t* probe)
 {
@@ -559,7 +571,8 @@ static bool ResolveDefaultFace(const wchar_t* probe)
     if (!g_cfg.file.empty()) {
         std::wstring p = g_cfg.file;
         if (ResolvePath(p)) cands.push_back(p);
-        else LogW(L"cannot read font file: %s", g_cfg.file.c_str());
+        else
+            LogW(L"cannot read font file: %s", g_cfg.file.c_str());
     }
     // 2) automatic candidates: our own name, then generic file names
     static const wchar_t* kExt[] = { L".ttf", L".otf", L".ttc" };
@@ -568,8 +581,7 @@ static bool ResolveDefaultFace(const wchar_t* probe)
         AddCandidate(cands, g_gameDir, std::wstring(L"samp-unicode") + kExt[i]);
     }
     static const wchar_t* kNames[] = {
-        L"font.ttf", L"font.otf", L"font.ttc",
-        L"gametext.ttf", L"gametext.otf", L"gametext.ttc",
+        L"font.ttf", L"font.otf", L"font.ttc", L"gametext.ttf", L"gametext.otf", L"gametext.ttc",
     };
     for (auto n : kNames) AddCandidate(cands, g_gameDir, n);
 
@@ -601,7 +613,7 @@ static bool ResolveDefaultFace(const wchar_t* probe)
             continue;
         }
         // [font] family is a CSS-like list ("Noto Sans SC", sans-serif) and is not a face
-    // name: using it here made FaceHasGlyphs reject a perfectly good file.
+        // name: using it here made FaceHasGlyphs reject a perfectly good file.
 
         int added = ::AddFontResourceExW(path.c_str(), FR_PRIVATE, nullptr);
         if (!added) {
@@ -637,8 +649,7 @@ static bool ResolveDefaultFace(const wchar_t* probe)
     const wchar_t* latin = PickFace(kLatin | kCjk, false, L"\u00C1\u00C9\u00CD\u00D3\u00DA");
     if (latin) {
         g_fontFaces[kFontDefault] = latin;
-        LogW(L"no font covers charset %u, falling back to %s (some glyphs may be boxes)",
-             cp, latin);
+        LogW(L"no font covers charset %u, falling back to %s (some glyphs may be boxes)", cp, latin);
         return true;
     }
 
@@ -655,12 +666,7 @@ bool LoadFont()
 
     for (int role = 0; role < kFontRoleCount; role++) ResolveRoleFace(role);
 
-    LogW(L"fonts: fallback=%s | 0=%s 1=%s 2=%s 3=%s",
-         g_fontFaces[kFontDefault].c_str(),
-         g_fontFaces[0].c_str(), g_fontFaces[1].c_str(),
-         g_fontFaces[2].c_str(), g_fontFaces[3].c_str());
+    LogW(L"fonts: fallback=%s | 0=%s 1=%s 2=%s 3=%s", g_fontFaces[kFontDefault].c_str(), g_fontFaces[0].c_str(),
+         g_fontFaces[1].c_str(), g_fontFaces[2].c_str(), g_fontFaces[3].c_str());
     return ok;
 }
-
-
-

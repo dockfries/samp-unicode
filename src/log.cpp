@@ -9,13 +9,13 @@
 #include <share.h>
 #include <vector>
 
-static FILE*            g_fp = nullptr;
+static FILE* g_fp = nullptr;
 static CRITICAL_SECTION g_cs;
-static bool             g_csInit = false;
-static int              g_detailCount = 0;
-static DWORD            g_detailTick  = 0;
-static bool             g_bomWritten = false;
-static bool             g_disabled = false;
+static bool g_csInit = false;
+static int g_detailCount = 0;
+static DWORD g_detailTick = 0;
+static bool g_bomWritten = false;
+static bool g_disabled = false;
 
 static void WriteUtf8(const wchar_t* s, int chars)
 {
@@ -37,7 +37,10 @@ static void WriteUtf8(const wchar_t* s, int chars)
 
 void LogOpen()
 {
-    if (!g_csInit) { ::InitializeCriticalSection(&g_cs); g_csInit = true; }
+    if (!g_csInit) {
+        ::InitializeCriticalSection(&g_cs);
+        g_csInit = true;
+    }
     if (g_fp) return;
 
     std::wstring logPath = g_gameDir + g_pluginStem + L".log";
@@ -56,7 +59,10 @@ void LogDisable()
 {
     if (!g_csInit) return;
     ::EnterCriticalSection(&g_cs);
-    if (g_fp) { ::fclose(g_fp); g_fp = nullptr; }
+    if (g_fp) {
+        ::fclose(g_fp);
+        g_fp = nullptr;
+    }
     std::wstring logPath = g_gameDir + g_pluginStem + L".log";
     ::DeleteFileW(logPath.c_str());
     g_disabled = true;
@@ -75,19 +81,25 @@ static void LogV(bool detail, const wchar_t* fmt, va_list ap)
         // Budget per second, not per session: a per-session cap went silent after
         // the first few frames and hid everything that mattered later.
         const DWORD now = ::GetTickCount();
-        if (now - g_detailTick > 1000) { g_detailTick = now; g_detailCount = 0; }
-        if (++g_detailCount > 200) { ::LeaveCriticalSection(&g_cs); return; }
+        if (now - g_detailTick > 1000) {
+            g_detailTick = now;
+            g_detailCount = 0;
+        }
+        if (++g_detailCount > 200) {
+            ::LeaveCriticalSection(&g_cs);
+            return;
+        }
     }
 
-    SYSTEMTIME st; ::GetLocalTime(&st);
+    SYSTEMTIME st;
+    ::GetLocalTime(&st);
 
     wchar_t body[4096];
     int n = _vsnwprintf_s(body, _countof(body), _TRUNCATE, fmt, ap);
     if (n < 0) n = 0;
 
     wchar_t line[4300];
-    int m = swprintf_s(line, L"[%02d:%02d:%02d.%03d] %s\r\n",
-                       st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, body);
+    int m = swprintf_s(line, L"[%02d:%02d:%02d.%03d] %s\r\n", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, body);
     if (m > 0) WriteUtf8(line, m);
     ::fflush(g_fp);
 
@@ -96,19 +108,16 @@ static void LogV(bool detail, const wchar_t* fmt, va_list ap)
 
 void LogW(const wchar_t* fmt, ...)
 {
-    va_list ap; va_start(ap, fmt);
+    va_list ap;
+    va_start(ap, fmt);
     LogV(false, fmt, ap);
     va_end(ap);
 }
 
 void LogDbg(const wchar_t* fmt, ...)
 {
-    va_list ap; va_start(ap, fmt);
+    va_list ap;
+    va_start(ap, fmt);
     LogV(true, fmt, ap);
     va_end(ap);
 }
-
-
-
-
-

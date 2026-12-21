@@ -1,0 +1,34 @@
+# Project C++ style.  third_party/ is intentionally excluded via .clang-format-ignore.
+#
+# LLVM with 4-space indentation and the K&R-like layout the sources already use:
+# function braces on their own line, control-statement braces on the same line,
+# and short one-line conditions kept compact.
+---
+Language: Cpp
+BasedOnStyle: LLVM
+Standard: c++17
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 120
+BreakBeforeBraces: Linux
+AllowShortIfStatementsOnASingleLine: OnlyFirstIf
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Always
+AllowShortFunctionsOnASingleLine: All
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortEnumsOnASingleLine: false
+PointerAlignment: Left
+ReferenceAlignment: Pointer
+DerivePointerAlignment: false
+ReflowComments: false
+SortIncludes: Never
+FixNamespaceComments: false
+NamespaceIndentation: None
+MaxEmptyLinesToKeep: 1
+InsertNewlineAtEOF: true
+KeepEmptyLinesAtTheStartOfBlocks: false
+AlignTrailingComments: true
+SpacesBeforeTrailingComments: 3
+Cpp11BracedListStyle: false
+...

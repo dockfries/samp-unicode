@@ -6,7 +6,10 @@
 
 int main(int argc, char** argv)
 {
-    if (argc < 2) { printf("usage: testhost <asi> [milliseconds]\n"); return 2; }
+    if (argc < 2) {
+        printf("usage: testhost <asi> [milliseconds]\n");
+        return 2;
+    }
     printf("[host] loading %s\n", argv[1]);
     HMODULE h = LoadLibraryA(argv[1]);
     printf("[host] LoadLibrary -> %p (err=%lu)\n", (void*)h, GetLastError());

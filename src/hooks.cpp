@@ -15,8 +15,8 @@
 
 // forward declarations (detours are implemented below)
 static void __fastcall TextDrawDetour(void* self, void* unused);
-static void __stdcall  GameTextDetour(char* text, int time, int style);
-static const char*      ExpandKeys(const char* text, char* buf, size_t size);   // ~k~~KEY~ via the client
+static void __stdcall GameTextDetour(char* text, int time, int style);
+static const char* ExpandKeys(const char* text, char* buf, size_t size);   // ~k~~KEY~ via the client
 
 // A rel32 jump can only reach +/-2 GB. VirtualAlloc may hand back a trampoline
 // anywhere in the 32-bit address space, so check before encoding the jump.
@@ -58,13 +58,17 @@ static void FreezeThreads()
 
     for (HANDLE th : threads) {
         if (::SuspendThread(th) != (DWORD)-1) g_frozen.push_back(th);
-        else ::CloseHandle(th);
+        else
+            ::CloseHandle(th);
     }
 }
 
 static void UnfreezeThreads()
 {
-    for (auto h : g_frozen) { ::ResumeThread(h); ::CloseHandle(h); }
+    for (auto h : g_frozen) {
+        ::ResumeThread(h);
+        ::CloseHandle(h);
+    }
     g_frozen.clear();
 }
 
@@ -91,11 +95,10 @@ static TextDrawFn g_origTextDraw = nullptr;
 // open the menu hook would blank it and draw a second copy in the menu's style.
 // Defined further down, next to the CFont addresses: the width the client's own font would give
 // a TextDraw string (0 when the addresses are unavailable).
-static float ClientStringWidth(const char* text, float letterW, float letterH, int style,
-                               int outline, bool proportional);
-static bool ClientAdvanceVector(const std::string& ascii, float letterW, float letterH,
-                                int style, int outline, bool proportional,
-                                std::vector<float>* out);
+static float ClientStringWidth(const char* text, float letterW, float letterH, int style, int outline,
+                               bool proportional);
+static bool ClientAdvanceVector(const std::string& ascii, float letterW, float letterH, int style, int outline,
+                                bool proportional, std::vector<float>* out);
 
 static volatile LONG g_textDrawDepth = 0;
 
@@ -105,40 +108,35 @@ static void CallOriginalTextDraw(void* self)
     g_origTextDraw(self, nullptr);
     ::InterlockedDecrement(&g_textDrawDepth);
 }
-static BYTE*      g_tdThunk = nullptr;
-static DWORD      g_tdOrigRel32 = 0;
-static bool       g_tdHooked = false;
+static BYTE* g_tdThunk = nullptr;
+static DWORD g_tdOrigRel32 = 0;
+static bool g_tdHooked = false;
 
 // 19-byte signature (mask: 'x' must match, '?' is a wildcard)
-static const BYTE kThunkPat[19] = {
-    0x83, 0xB9, 0x00, 0x00, 0x00, 0x00, 0xFF,
-    0x74, 0x05,
-    0xE9, 0x00, 0x00, 0x00, 0x00,
-    0xE9, 0x00, 0x00, 0x00, 0x00
-};
-static const char kThunkMask[19] = {
-    'x', 'x', '?', '?', 'x', 'x', 'x',
-    'x', 'x',
-    'x', '?', '?', '?', '?',
-    'x', '?', '?', '?', '?'
-};
+static const BYTE kThunkPat[19] = { 0x83, 0xB9, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x74, 0x05, 0xE9,
+                                    0x00, 0x00, 0x00, 0x00, 0xE9, 0x00, 0x00, 0x00, 0x00 };
+static const char kThunkMask[19] = { 'x', 'x', '?', '?', 'x', 'x', 'x', 'x', 'x', 'x',
+                                     '?', '?', '?', '?', 'x', '?', '?', '?', '?' };
 
-static DWORD SwapRB(DWORD c)
-{
-    return (c & 0xFF00FF00u) | ((c & 0x000000FFu) << 16) | ((c >> 16) & 0x000000FFu);
-}
+static DWORD SwapRB(DWORD c) { return (c & 0xFF00FF00u) | ((c & 0x000000FFu) << 16) | ((c >> 16) & 0x000000FFu); }
 
 // function pointer -> byte address (union avoids a function-to-data pointer cast)
 static BYTE* AddrOfTdDetour()
 {
-    union { void(__fastcall* f)(void*, void*); BYTE* p; } u;
+    union {
+        void(__fastcall* f)(void*, void*);
+        BYTE* p;
+    } u;
     u.f = &TextDrawDetour;
     return u.p;
 }
 
 static BYTE* AddrOfGtDetour()
 {
-    union { void(__stdcall* f)(char*, int, int); BYTE* p; } u;
+    union {
+        void(__stdcall* f)(char*, int, int);
+        BYTE* p;
+    } u;
     u.f = &GameTextDetour;
     return u.p;
 }
@@ -150,21 +148,27 @@ static BYTE* AddrOfGtDetour()
 static int CountDrawnGlyphs(const char* text)
 {
     int n = 0;
-    for (const unsigned char* p = (const unsigned char*)text; p && *p; ) {
-        if (*p == '~') {                                  // ~x~ / ~xxx~ tag
+    for (const unsigned char* p = (const unsigned char*)text; p && *p;) {
+        if (*p == '~') {   // ~x~ / ~xxx~ tag
             const unsigned char* q = p + 1;
             if (*q == '~') q++;
-            else { while (*q && *q != '~') q++; if (*q) q++; }
+            else {
+                while (*q && *q != '~') q++;
+                if (*q) q++;
+            }
             p = q;
             continue;
         }
-        if (g_cfg.braceColors && *p == '{') {             // {RRGGBB} / {RRGGBBAA}
+        if (g_cfg.braceColors && *p == '{') {   // {RRGGBB} / {RRGGBBAA}
             const unsigned char* q = p + 1;
             int hex = 0;
-            while (q[hex] && ((q[hex] >= '0' && q[hex] <= '9') ||
-                              (q[hex] >= 'a' && q[hex] <= 'f') ||
-                              (q[hex] >= 'A' && q[hex] <= 'F'))) hex++;
-            if (q[hex] == '}' && (hex == 6 || hex == 8)) { p = q + hex + 1; continue; }
+            while (q[hex] && ((q[hex] >= '0' && q[hex] <= '9') || (q[hex] >= 'a' && q[hex] <= 'f') ||
+                              (q[hex] >= 'A' && q[hex] <= 'F')))
+                hex++;
+            if (q[hex] == '}' && (hex == 6 || hex == 8)) {
+                p = q + hex + 1;
+                continue;
+            }
         }
         if (*p >= 0x20) n++;
         p++;
@@ -185,7 +189,7 @@ static float WidthScale(const char* text, float letterW, int screenW, float symb
     if (glyphs <= 0 && symbolsPx <= 0.0f) return 1.0f;
 
     static const float kCellDivisor = 33.0f;
-    float cell   = letterW * (float)screenW / kCellDivisor;
+    float cell = letterW * (float)screenW / kCellDivisor;
     float target = cell * (float)glyphs + symbolsPx;
 
     float sx = target / (float)measuredTotal;
@@ -206,12 +210,12 @@ static float WidthScale(const char* text, float letterW, int screenW, float symb
 static void HideTextAndCallOriginal(void* self, char* obj)
 {
     DWORD* hl = obj[samp::kOffHighlight] ? (DWORD*)(obj + samp::kOffHighlightColor) : nullptr;
-    DWORD  hlSave = hl ? *hl : 0;
+    DWORD hlSave = hl ? *hl : 0;
     if (hl) *hl &= 0x00FFFFFFu;
 
     DWORD* col1 = (DWORD*)(obj + samp::kOffColor);
     DWORD* col2 = (DWORD*)(obj + samp::kOffColor2);
-    DWORD  save1 = *col1, save2 = *col2;
+    DWORD save1 = *col1, save2 = *col2;
 
     *col1 &= 0x00FFFFFFu;
     *col2 &= 0x00FFFFFFu;
@@ -225,9 +229,12 @@ static void HideTextAndCallOriginal(void* self, char* obj)
 // can highlight several of them in one frame. Remember a few, not one: with a single
 // slot the plain pass of the others looked unhighlighted and their text was drawn
 // twice, once in each colour.
-struct HlMark { void* obj; DWORD stamp; };
+struct HlMark {
+    void* obj;
+    DWORD stamp;
+};
 static HlMark s_hl[8] = {};
-static int    s_hlNext = 0;
+static int s_hlNext = 0;
 
 static bool RecentlyHighlighted(void* obj, DWORD now)
 {
@@ -239,7 +246,7 @@ static bool RecentlyHighlighted(void* obj, DWORD now)
 
 static void RememberHighlighted(void* obj, DWORD now)
 {
-    s_hl[s_hlNext].obj   = obj;
+    s_hl[s_hlNext].obj = obj;
     s_hl[s_hlNext].stamp = now;
     s_hlNext = (s_hlNext + 1) % (int)(sizeof(s_hl) / sizeof(s_hl[0]));
 }
@@ -255,9 +262,9 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
     // second time with its highlight colour. Only the highlighted copy gets our
     // text, otherwise the same line appears twice in two colours; the plain pass
     // is still hidden, so the client's own glyphs stay invisible either way.
-    const BYTE  hlFlag  = obj[samp::kOffHighlight];
+    const BYTE hlFlag = obj[samp::kOffHighlight];
     const DWORD hlColor = hlFlag ? *(DWORD*)(obj + samp::kOffHighlightColor) : 0;
-    const DWORD nowT    = ::GetTickCount();
+    const DWORD nowT = ::GetTickCount();
     if (hlFlag) RememberHighlighted(obj, nowT);
     const bool hlEarlier = !hlFlag && RecentlyHighlighted(obj, nowT);
 
@@ -278,7 +285,7 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
 
     // ~k~~PED_FIREWEAPON~ is expanded by the client's own function before drawing, so
     // the label follows the player's bindings. Do the same on a copy.
-    char  kbuf[samp::kTextLen * 2];
+    char kbuf[samp::kTextLen * 2];
     const char* text = ExpandKeys(obj + samp::kOffText, kbuf, sizeof(kbuf));
 
     // Length is bounded by the string itself: the rest of the buffer may hold
@@ -290,7 +297,10 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
     }
     // [encoding] redraw_ascii = on takes the ASCII text too, so a station that mixes
     // English and CJK in one line does not switch fonts halfway through.
-    if (!need && !g_cfg.redrawAscii) { CallOriginalTextDraw(self); return; }
+    if (!need && !g_cfg.redrawAscii) {
+        CallOriginalTextDraw(self);
+        return;
+    }
 
     if (!hlFlag && hlEarlier) {
         HideTextAndCallOriginal(self, obj);
@@ -316,7 +326,10 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
         return;
     }
 
-    if (w.empty()) { CallOriginalTextDraw(self); return; }
+    if (w.empty()) {
+        CallOriginalTextDraw(self);
+        return;
+    }
 
     // The client also renders the GameText through a TextDraw. We draw that string
     // ourselves with the style's own layout, so blank this copy (keeping its length
@@ -340,22 +353,20 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
 
     float letterW = *(float*)(obj + samp::kOffLetterW);
     float letterH = *(float*)(obj + samp::kOffLetterH);
-    float bx      = *(float*)(obj + samp::kOffX);
-    float by      = *(float*)(obj + samp::kOffY);
-    int   sw      = *(int*)samp::kAddrScreenW;
-    int   sh      = *(int*)samp::kAddrScreenH;
+    float bx = *(float*)(obj + samp::kOffX);
+    float by = *(float*)(obj + samp::kOffY);
+    int sw = *(int*)samp::kAddrScreenW;
+    int sh = *(int*)samp::kAddrScreenH;
 
-    bool valid = (letterH > 0.01f && letterH < 40.0f) &&
-                 (letterW >= 0.0f && letterW < 40.0f) &&
-                 (bx > -2000.0f && bx < 2000.0f) &&
-                 (by > -2000.0f && by < 2000.0f) &&
-                 sw > 0 && sh > 0;
+    bool valid = (letterH > 0.01f && letterH < 40.0f) && (letterW >= 0.0f && letterW < 40.0f) &&
+                 (bx > -2000.0f && bx < 2000.0f) && (by > -2000.0f && by < 2000.0f) && sw > 0 && sh > 0;
 
     if (valid) {
-        float baseX = bx * (float)sw / 640.0f;                       // x on the 640x448 virtual screen
-        float baseY = by * (float)sh / 448.0f + g_cfg.baselineOffset;    // y on the 640x448 virtual screen + configured offset
-        int   px    = (int)(letterH * (float)sh / g_cfg.sizeDivisor + 0.5f);
-        if (px < 6)   px = 6;
+        float baseX = bx * (float)sw / 640.0f;   // x on the 640x448 virtual screen
+        float baseY =
+            by * (float)sh / 448.0f + g_cfg.baselineOffset;   // y on the 640x448 virtual screen + configured offset
+        int px = (int)(letterH * (float)sh / g_cfg.sizeDivisor + 0.5f);
+        if (px < 6) px = 6;
         if (px > 200) px = 200;
 
         D3DCOLOR c1 = SwapRB(hlFlag ? hlColor : *(DWORD*)(obj + samp::kOffColor));
@@ -368,18 +379,20 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
         // does; a positive value up to 127 is drawn, stretched like GTA stretches it.
         //
         // The cast has to be explicit: obj is a char*, and char is signed on MSVC.
-        int  shadowSize  = (int)(signed char)obj[samp::kOffFlagShadow];
-        int  outlineSize = (int)(signed char)obj[samp::kOffFlagOutline];
-        if (shadowSize  < 0) shadowSize  = 0;
+        int shadowSize = (int)(signed char)obj[samp::kOffFlagShadow];
+        int outlineSize = (int)(signed char)obj[samp::kOffFlagOutline];
+        if (shadowSize < 0) shadowSize = 0;
         if (outlineSize < 0) outlineSize = 0;
         if (!g_cfg.shadow) shadowSize = 0;
-        bool center  = *(BYTE*)(obj + samp::kOffFlagCenter) != 0;
-        bool right   = *(BYTE*)(obj + samp::kOffFlagRight) != 0;
+        bool center = *(BYTE*)(obj + samp::kOffFlagCenter) != 0;
+        bool right = *(BYTE*)(obj + samp::kOffFlagRight) != 0;
 
         std::vector<TextRun> runs = ParseColorRuns(w, c1, g_cfg.braceColors);
 
         // ~n~ and literal newlines become separate lines; colours stay per run.
-        struct Line { std::vector<TextRun> runs; };
+        struct Line {
+            std::vector<TextRun> runs;
+        };
         std::vector<Line> lines(1);
         for (auto& r : runs) {
             std::vector<std::wstring> parts = SplitLines(r.text);
@@ -390,8 +403,8 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
         }
 
         SetAtlasWeight(g_cfg.clientTextWeight);
-    int   lineH = MeasureLineHeight(px, (int)font);
-        float y     = baseY;
+        int lineH = MeasureLineHeight(px, (int)font);
+        float y = baseY;
 
         // Measure first: one horizontal scale is derived from the whole string
         // and then applied to every line, so the text keeps the aspect ratio the
@@ -400,7 +413,13 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
         // Each colour run is split again by face: the TextDraw font id selects
         // one of the original renderer's faces, and characters that face has no
         // glyph for (CJK) fall back to the configured display font.
-        struct Piece { std::wstring text; D3DCOLOR color; int font; int width; int symbol; };
+        struct Piece {
+            std::wstring text;
+            D3DCOLOR color;
+            int font;
+            int width;
+            int symbol;
+        };
         std::vector<std::vector<Piece>> pieces(lines.size());
         int totalAll = 0;
         for (size_t li = 0; li < lines.size(); li++) {
@@ -408,8 +427,8 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
                 std::vector<DrawPiece> dp;
                 SplitRunIntoPieces(lines[li].runs[i].text, px, (int)font, dp);
                 for (size_t k = 0; k < dp.size(); k++) {
-                    pieces[li].push_back(Piece{ dp[k].text, lines[li].runs[i].color,
-                                                dp[k].font, dp[k].width, dp[k].symbol });
+                    pieces[li].push_back(
+                        Piece{ dp[k].text, lines[li].runs[i].color, dp[k].font, dp[k].width, dp[k].symbol });
                     totalAll += dp[k].width;
                 }
             }
@@ -418,7 +437,8 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
         // all. Blanking it would leave an empty line, so hand the item back to the
         // game instead - it draws nothing either way, but keeps the box.
         bool anyPiece = false;
-        for (size_t li = 0; li < pieces.size(); li++) if (!pieces[li].empty()) anyPiece = true;
+        for (size_t li = 0; li < pieces.size(); li++)
+            if (!pieces[li].empty()) anyPiece = true;
         if (!anyPiece) valid = false;
 
         int symbolsPx = 0;
@@ -436,13 +456,15 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
                 std::wstring key = ToWide(text, (int)::strlen(text));
                 bool seen = false;
                 for (size_t i = 0; i < s_seen.size(); i++)
-                    if (s_seen[i] == key) { seen = true; break; }
+                    if (s_seen[i] == key) {
+                        seen = true;
+                        break;
+                    }
                 if (!seen) {
                     s_seen.push_back(key);
                     const float cw = ClientStringWidth(text, letterW, letterH, (int)font, outlineSize,
                                                        *(BYTE*)(obj + samp::kOffProportional) != 0);
-                    LogDbg(L"td width: client=%.1f ours=%d sx=%.3f '%.40S'",
-                           cw, totalAll, sx, text);
+                    LogDbg(L"td width: client=%.1f ours=%d sx=%.3f '%.40S'", cw, totalAll, sx, text);
                 }
             }
         }
@@ -467,20 +489,22 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
             // what the HUD rows use so their columns line up.
             const bool proportional = *(BYTE*)(obj + samp::kOffProportional) != 0;
             std::vector<float> adv;
-            const bool haveAdv = ClientAdvanceVector(plain, letterW, letterH, (int)font, outlineSize,
-                                                      proportional, &adv);
+            const bool haveAdv =
+                ClientAdvanceVector(plain, letterW, letterH, (int)font, outlineSize, proportional, &adv);
 
             std::vector<float> steps;
             steps.reserve(plain.size() + line.size());
             for (size_t i = 0; i < line.size(); i++) {
-                if (line[i].symbol) { steps.push_back((float)line[i].width); continue; }
+                if (line[i].symbol) {
+                    steps.push_back((float)line[i].width);
+                    continue;
+                }
                 for (size_t c = 0; c < line[i].text.size(); c++) {
                     const wchar_t ch = line[i].text[c];
                     const size_t idx = at[i] + c;
                     float step = 0.0f;
                     if (haveAdv && idx < adv.size() && ch >= 32 && ch < 127) step = adv[idx];
-                    if (step <= 0.0f)
-                        step = (float)MeasureTextWidth(std::wstring(1, ch), px, line[i].font);
+                    if (step <= 0.0f) step = (float)MeasureTextWidth(std::wstring(1, ch), px, line[i].font);
                     steps.push_back(step);
                 }
             }
@@ -489,8 +513,9 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
             for (size_t i = 0; i < steps.size(); i++) lineAdv += steps[i];
 
             float x = baseX;
-            if (right)       x -= lineAdv;
-            else if (center) x -= lineAdv * 0.5f;
+            if (right) x -= lineAdv;
+            else if (center)
+                x -= lineAdv * 0.5f;
 
             // The client also feeds the menu title through a TextDraw. The menu path
             // already drew that string at this position and size, so skip this copy
@@ -507,20 +532,20 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
                     // no outline or shadow. The Unicode arrow stays in the text as the fallback for
                     // when the texture cannot be read.
                     DrawItem it;
-                    it.text        = ArrowFallback(line[i].symbol);
-                    it.x           = x;
-                    it.y           = y + (float)SymbolOffsetPx(px);
-                    it.px          = line[i].width;
-                    it.fontId      = line[i].font;
-                    it.color       = line[i].color;
-                    it.color2      = c2;
+                    it.text = ArrowFallback(line[i].symbol);
+                    it.x = x;
+                    it.y = y + (float)SymbolOffsetPx(px);
+                    it.px = line[i].width;
+                    it.fontId = line[i].font;
+                    it.color = line[i].color;
+                    it.color2 = c2;
                     it.shadowColor = c2;
-                    it.shadowSize  = 0;
+                    it.shadowSize = 0;
                     it.outlineSize = 0;
-                    it.sprite      = line[i].symbol;
+                    it.sprite = line[i].symbol;
                     it.stretchOutline = true;
-                    it.isTextDraw   = true;
-                    it.scaleX      = 1.0f;
+                    it.isTextDraw = true;
+                    it.scaleX = 1.0f;
                     PushDrawItem(it);
                     x += steps[si++];
                     continue;
@@ -530,27 +555,27 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
                     const float step = steps[si++];
                     if (ch != L' ') {
                         DrawItem it;
-                        it.text        = std::wstring(1, ch);
-                        it.x           = x;
-                        it.y           = y;
-                        it.px          = px;
-                        it.fontId      = line[i].font;
-                        it.color       = line[i].color;
+                        it.text = std::wstring(1, ch);
+                        it.x = x;
+                        it.y = y;
+                        it.px = px;
+                        it.fontId = line[i].font;
+                        it.color = line[i].color;
                         // The drop colour is used exactly as the client uses it: textdraw.cpp:216
                         // hands backgroundColor to Font_SetDropColor and GTA draws both the outline
                         // and the shadow in it, alpha included.
-                        it.color2      = c2;
+                        it.color2 = c2;
                         it.shadowColor = c2;
-                        it.shadowSize  = shadowSize;
+                        it.shadowSize = shadowSize;
                         it.outlineSize = outlineSize;
                         it.stretchOutline = true;   // the client's own field, in its 640x480 space
-                        it.isTextDraw   = true;
+                        it.isTextDraw = true;
                         // The client draws a glyph exactly as wide as its advance (Font.cpp:
                         // rt.right = 32 * propValue * Width, and the pen moves by that same value),
                         // so each glyph fills its own cell. Stretch ours to the same width or a
                         // narrow face leaves visible gaps between the letters.
                         const float ourW = (float)MeasureTextWidth(it.text, px, it.fontId);
-                        it.scaleX      = (ourW > 0.0f && step > 0.0f) ? step / ourW : 1.0f;
+                        it.scaleX = (ourW > 0.0f && step > 0.0f) ? step / ourW : 1.0f;
                         PushDrawItem(it);
                     }
                     x += step;
@@ -559,14 +584,12 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
             y += (float)lineH;
         }
 
-        LogDbg(L"redraw TextDraw: font=%u px=%d '%s' (chars=%d, letterH=%.2f) at=(%.1f,%.1f) center=%d right=%d scale=%.1fx%.1f color=%08X color2=%08X boxFlag=%d boxColor=%08X outline=%d shadow=%d",
-               font, px, w.c_str(), (int)w.size(), letterH,
-               *(float*)(obj + samp::kOffX), *(float*)(obj + samp::kOffY),
-               (int)center, (int)right,
-               *(float*)(obj + samp::kOffBoxW), *(float*)(obj + samp::kOffBoxH),
+        LogDbg(L"redraw TextDraw: font=%u px=%d '%s' (chars=%d, letterH=%.2f) at=(%.1f,%.1f) center=%d right=%d "
+               L"scale=%.1fx%.1f color=%08X color2=%08X boxFlag=%d boxColor=%08X outline=%d shadow=%d",
+               font, px, w.c_str(), (int)w.size(), letterH, *(float*)(obj + samp::kOffX), *(float*)(obj + samp::kOffY),
+               (int)center, (int)right, *(float*)(obj + samp::kOffBoxW), *(float*)(obj + samp::kOffBoxH),
                (unsigned)*(DWORD*)(obj + samp::kOffColor), (unsigned)*(DWORD*)(obj + samp::kOffColor2),
-               (int)obj[samp::kOffBoxFlag], (unsigned)*(DWORD*)(obj + samp::kOffBoxColor),
-               outlineSize, shadowSize);
+               (int)obj[samp::kOffBoxFlag], (unsigned)*(DWORD*)(obj + samp::kOffBoxColor), outlineSize, shadowSize);
     }
 
     // Only blank the source text when the item was actually queued. With
@@ -604,17 +627,18 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
 // build: the draw function is found by its prologue, its caller by the relative
 // call to it, and the flag by the compare right in front of that call.
 // ---------------------------------------------------------------------------
-static volatile DWORD* g_sbSlot   = nullptr;   // the global that holds CScoreboard*
-static BYTE*           g_sbDraw   = nullptr;   // CScoreboard::Draw, hooked below
-static bool            g_sbScanned = false;
+static volatile DWORD* g_sbSlot = nullptr;   // the global that holds CScoreboard*
+static BYTE* g_sbDraw = nullptr;             // CScoreboard::Draw, hooked below
+static bool g_sbScanned = false;
 
 static void FindScoreboardSlot()
 {
     g_sbScanned = true;
-    BYTE* base = nullptr; DWORD size = 0;
+    BYTE* base = nullptr;
+    DWORD size = 0;
     if (!g_sampBase || !GetTextSection(g_sampBase, &base, &size)) return;
 
-    static const BYTE kDrawPat[]  = { 0x83,0xEC,0x60,0x53,0x55,0x56,0x8B,0xF1,0x83,0x3E,0x00 };
+    static const BYTE kDrawPat[] = { 0x83, 0xEC, 0x60, 0x53, 0x55, 0x56, 0x8B, 0xF1, 0x83, 0x3E, 0x00 };
     static const char kDrawMask[] = "xxxxxxxxxxx";
     BYTE* draw = FindPattern(base, size, kDrawPat, kDrawMask, 11);
     if (!draw) {
@@ -631,23 +655,23 @@ static void FindScoreboardSlot()
         // Walk back to the "cmp dword ptr [reg], 0" that guards the call, then to
         // the load of that same register from the scoreboard pointer global.
         for (int k = 3; k <= 48; k++) {
-            if (i < (DWORD)k + 6) break;            // stay inside .text
+            if (i < (DWORD)k + 6) break;   // stay inside .text
             BYTE* q = base + i - k;
             if (q[0] != 0x83 || (q[1] & 0xF8) != 0x38 || q[2] != 0x00) continue;
 
-            const BYTE cmpReg = q[1] & 7;                  // 0=eax 1=ecx 2=edx 3=ebx
+            const BYTE cmpReg = q[1] & 7;   // 0=eax 1=ecx 2=edx 3=ebx
             BYTE* slot = nullptr;
-            if (q[-5] == 0xA1 && cmpReg == 0) {            // mov eax, imm32
+            if (q[-5] == 0xA1 && cmpReg == 0) {   // mov eax, imm32
                 slot = *(BYTE**)(q - 4);
             } else if (q[-6] == 0x8B && (q[-5] & 0xC7) == 0x04 && ((q[-5] >> 3) & 7) == cmpReg) {
-                slot = *(BYTE**)(q - 4);                   // mov reg, imm32 (modrm 05/0D/15/1D)
+                slot = *(BYTE**)(q - 4);   // mov reg, imm32 (modrm 05/0D/15/1D)
             }
             if (!slot) continue;
 
             __try {
                 DWORD* p = (DWORD*)slot;
-                DWORD  v = *p;                              // CScoreboard*, may still be null
-                if (v) (void)*(volatile DWORD*)v;           // must be readable when set
+                DWORD v = *p;                       // CScoreboard*, may still be null
+                if (v) (void)*(volatile DWORD*)v;   // must be readable when set
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 continue;
             }
@@ -673,7 +697,6 @@ bool ScoreboardUp()
         return false;
     }
 }
-
 
 // The client draws a chat line in pieces, each positioned with Arial's advance for everything
 // before it: "[hh:mm:ss] ", then "Name:", then the message. Our face is narrower, so every
@@ -701,13 +724,13 @@ static bool LooksLikeChatPrefix(const std::wstring& s)
 // chat is touched - the scope flag decides, so a 3D label or a nametag never goes through it.
 static float ChatOffsetX(long top, float clientX, const std::wstring& text, int px, int fontId)
 {
-    static long         s_top = 0;
-    static float        s_shift = 0.0f;
-    static float        s_prevClientX = 0.0f;
+    static long s_top = 0;
+    static float s_shift = 0.0f;
+    static float s_prevClientX = 0.0f;
     static std::wstring s_prevText;
-    static int          s_prevPx = 0;
-    static int          s_prevFont = -1;
-    static bool         s_havePrev = false;
+    static int s_prevPx = 0;
+    static int s_prevFont = -1;
+    static bool s_havePrev = false;
 
     const bool newLine = !s_havePrev || top != s_top;
     if (newLine) {
@@ -719,22 +742,21 @@ static float ChatOffsetX(long top, float clientX, const std::wstring& text, int 
         // left the client's Arial-based position in place, so a narrower face (Noto Sans against a
         // monospace one) opened a gap of "Arial width - our width + 5" instead of five pixels.
         const float clientAdvance = clientX - s_prevClientX;
-        const int   ours = MeasureTextWidth(s_prevText, s_prevPx, s_prevFont);
+        const int ours = MeasureTextWidth(s_prevText, s_prevPx, s_prevFont);
         if (ours > 0) s_shift += ((float)ours + 5.0f) - clientAdvance;
     }
     const float x = clientX + s_shift;
     s_prevClientX = clientX;
-    s_prevText    = text;
-    s_prevPx      = px;
-    s_prevFont    = fontId;
-    s_havePrev    = true;
+    s_prevText = text;
+    s_prevPx = px;
+    s_prevFont = fontId;
+    s_havePrev = true;
     return x;
-}// Which hook is drawing, so a doubled line can be traced back to its two sources.
+}   // Which hook is drawing, so a doubled line can be traced back to its two sources.
 static const wchar_t* g_drawSource = L"?";
 
-static void TakeOverClientText(int which, void* self, void* sprite, const char* text,
-                               long l, long t, long r, long b, DWORD colour, long format,
-                               int forcePx, const wchar_t* wideText);
+static void TakeOverClientText(int which, void* self, void* sprite, const char* text, long l, long t, long r, long b,
+                               DWORD colour, long format, int forcePx, const wchar_t* wideText);
 
 // ---------------------------------------------------------------------------
 // Text that belongs *inside* a panel has to be painted after the panel, or the
@@ -744,33 +766,33 @@ static void TakeOverClientText(int which, void* self, void* sprite, const char* 
 // ---------------------------------------------------------------------------
 struct PendingText {
     std::wstring text;
-    long   l, t, r, b;
-    DWORD  colour;
-    long   format;
-    int    px;
+    long l, t, r, b;
+    DWORD colour;
+    long format;
+    int px;
     // Carried with the line because it is painted later, when the per-line overrides have
     // already been reset: without these a dialog's caption came out at the default weight
     // and face instead of the ones the client asked for.
-    int    weight;
-    int    fontId;
-    float  scaleX;
-    int    copies;
+    int weight;
+    int fontId;
+    float scaleX;
+    int copies;
 };
 
 static std::vector<PendingText> g_pending;
-static CRITICAL_SECTION         g_pendingCs;
-static std::once_flag           g_pendingOnce;
-static volatile LONG            g_pendingReady = 0;
-static volatile LONG            g_inPanelDraw = 0;
-static volatile LONG            g_wrapperChatCall = 0;
+static CRITICAL_SECTION g_pendingCs;
+static std::once_flag g_pendingOnce;
+static volatile LONG g_pendingReady = 0;
+static volatile LONG g_inPanelDraw = 0;
+static volatile LONG g_wrapperChatCall = 0;
 
 // Per-line style: set by whoever knows it for the duration of one TakeOverClientText call,
 // and carried through the deferred queue as well (see PendingText).
-static int    g_shadowCopies  = -1;     // -1 auto, else 0 none / 4 cross / 8 wide pattern
-static volatile LONG g_weightOverride = -1;  // -1 auto, else the rasterisation weight
-static int    g_fontIdOverride = -1;    // -1 auto, else the face for this line
-static float  g_hscaleOverride = -1.0f; // < 0 auto, else the horizontal scale
-static volatile DWORD           g_wrapperRetRva = 0;   // caller of the current wrapper call   // this call came from CChat::Draw
+static int g_shadowCopies = -1;               // -1 auto, else 0 none / 4 cross / 8 wide pattern
+static volatile LONG g_weightOverride = -1;   // -1 auto, else the rasterisation weight
+static int g_fontIdOverride = -1;             // -1 auto, else the face for this line
+static float g_hscaleOverride = -1.0f;        // < 0 auto, else the horizontal scale
+static volatile DWORD g_wrapperRetRva = 0;    // caller of the current wrapper call   // this call came from CChat::Draw
 
 static void PushPendingText(const PendingText& item)
 {
@@ -795,26 +817,26 @@ static void FlushPendingText()
 
     for (size_t i = 0; i < items.size(); i++) {
         const int prevWeight = (int)g_weightOverride;
-        const int prevFace   = g_fontIdOverride;
-        const float prevHs   = g_hscaleOverride;
+        const int prevFace = g_fontIdOverride;
+        const float prevHs = g_hscaleOverride;
         const int prevCopies = g_shadowCopies;
-        g_weightOverride  = items[i].weight;
-        g_fontIdOverride  = items[i].fontId;
-        g_hscaleOverride  = items[i].scaleX;
-        g_shadowCopies    = items[i].copies;
-        { const wchar_t* prevSrc = g_drawSource; g_drawSource = L"pending";
-        TakeOverClientText(0, (void*)nullptr, nullptr, nullptr, items[i].l, items[i].t,
-                           items[i].r, items[i].b, items[i].colour, items[i].format,
-                           items[i].px, items[i].text.c_str());
-        g_drawSource = prevSrc; }
+        g_weightOverride = items[i].weight;
+        g_fontIdOverride = items[i].fontId;
+        g_hscaleOverride = items[i].scaleX;
+        g_shadowCopies = items[i].copies;
+        {
+            const wchar_t* prevSrc = g_drawSource;
+            g_drawSource = L"pending";
+            TakeOverClientText(0, (void*)nullptr, nullptr, nullptr, items[i].l, items[i].t, items[i].r, items[i].b,
+                               items[i].colour, items[i].format, items[i].px, items[i].text.c_str());
+            g_drawSource = prevSrc;
+        }
         g_weightOverride = prevWeight;
         g_fontIdOverride = prevFace;
         g_hscaleOverride = prevHs;
-        g_shadowCopies   = prevCopies;
+        g_shadowCopies = prevCopies;
     }
 }
-
-
 
 // ---------------------------------------------------------------------------
 // CDXUTDialog::OnRender (0.3.DL samp.dll+0x90360).
@@ -835,13 +857,16 @@ extern std::atomic<bool> g_inReset;
 // ---------------------------------------------------------------------------
 typedef HRESULT(__fastcall* DlgRenderFn)(void* self, void* unused, float elapsed);
 static DlgRenderFn g_origDlgRender = nullptr;
-static int         g_dlgCallSites = 0;
+static int g_dlgCallSites = 0;
 
 static HRESULT __fastcall DlgRenderStub(void* self, void* unused, float elapsed);
 
 static BYTE* AddrOfDlgRenderStub()
 {
-    union { HRESULT(__fastcall* f)(void*, void*, float); BYTE* p; } u;
+    union {
+        HRESULT(__fastcall* f)(void*, void*, float);
+        BYTE* p;
+    } u;
     u.f = &DlgRenderStub;
     return u.p;
 }
@@ -883,17 +908,17 @@ static HRESULT __fastcall DlgRenderStub(void* self, void* unused, float elapsed)
 // and its call sites are redirected to a stub that raises a flag for the duration of the call.
 // Inside it text is chat; outside it text is not, whatever it says.
 static volatile LONG g_inChatRender = 0;
-static bool          g_chatRenderHooked = false;
+static bool g_chatRenderHooked = false;
 
 // CChat::Render takes six dwords on the stack and ends with `ret 18h`, so the stub has to accept
 // them and hand the same six back: a stub that pops nothing leaves the caller's stack 24 bytes out
 // of place, which crashes on the first return.
-typedef void(__fastcall* ChatRenderFn)(void* self, void* unused, DWORD a1, DWORD a2, DWORD a3,
-                                       DWORD a4, DWORD a5, DWORD a6);
+typedef void(__fastcall* ChatRenderFn)(void* self, void* unused, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5,
+                                       DWORD a6);
 static ChatRenderFn g_origChatRender = nullptr;
 
-static void __fastcall ChatRenderStub(void* self, void* unused, DWORD a1, DWORD a2, DWORD a3,
-                                      DWORD a4, DWORD a5, DWORD a6);
+static void __fastcall ChatRenderStub(void* self, void* unused, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5,
+                                      DWORD a6);
 
 // True only while CChat::Render is on the stack. When the prologue was not found this returns
 // false for everything, which leaves the per-build caller windows in charge exactly as before.
@@ -904,8 +929,8 @@ static bool InChatRender() { return g_chatRenderHooked && g_inChatRender != 0; }
 // can be wrong is only worth keeping for a client whose prologue was not found.
 static bool ChatPiece() { return g_chatRenderHooked ? InChatRender() : g_wrapperChatCall != 0; }
 
-static void __fastcall ChatRenderStub(void* self, void* unused, DWORD a1, DWORD a2, DWORD a3,
-                                      DWORD a4, DWORD a5, DWORD a6)
+static void __fastcall ChatRenderStub(void* self, void* unused, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5,
+                                      DWORD a6)
 {
     ::InterlockedExchange(&g_inChatRender, 1);
     if (g_origChatRender) g_origChatRender(self, nullptr, a1, a2, a3, a4, a5, a6);
@@ -922,9 +947,8 @@ bool HookChatRender()
     if (!GetTextSection((HMODULE)g_sampBase, &text, &textSize)) return false;
 
     // push ebp / mov ebp,esp / and esp,-8 / sub esp,20Ch / push ebx / mov ebx,ecx
-    static const BYTE kSig[] = { 0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8,
-                                 0x81, 0xEC, 0x0C, 0x02, 0x00, 0x00,
-                                 0x53, 0x8B, 0xD9 };
+    static const BYTE kSig[] = { 0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8, 0x81, 0xEC,
+                                 0x0C, 0x02, 0x00, 0x00, 0x53, 0x8B, 0xD9 };
     static const char* kMask = "xxxxxxxxxxxxxxx";
     BYTE* target = FindPattern(text, textSize, kSig, kMask, (int)sizeof(kSig));
     if (!target) {
@@ -966,7 +990,8 @@ bool HookDialogOnRender()
 
     BYTE* base = (BYTE*)g_sampBase;
 
-    BYTE* text = nullptr; DWORD textSize = 0;
+    BYTE* text = nullptr;
+    DWORD textSize = 0;
     if (!GetTextSection((HMODULE)g_sampBase, &text, &textSize)) return false;
 
     // CDXUTDialog::OnRender is found by its prologue instead of a per-build offset:
@@ -976,11 +1001,9 @@ bool HookDialogOnRender()
     // (0x90360) - where it matches exactly once each. The old hard-coded +0x90360 only held
     // for 0.3.DL, which is why 0.3.7 logged "no call site for CDXUTDialog::OnRender" and the
     // dialog captions were not painted after the batch closed.
-    static const BYTE kOnRenderSig[] = { 0x81, 0xEC, 0x80, 0x01, 0x00, 0x00,
-                                         0x57, 0x8B, 0xF9, 0xDD, 0x47, 0x07 };
+    static const BYTE kOnRenderSig[] = { 0x81, 0xEC, 0x80, 0x01, 0x00, 0x00, 0x57, 0x8B, 0xF9, 0xDD, 0x47, 0x07 };
     const char* kOnRenderMask = "xxxxxxxxxxxx";
-    BYTE* target = FindPattern(text, textSize, kOnRenderSig, kOnRenderMask,
-                               (int)sizeof(kOnRenderSig));
+    BYTE* target = FindPattern(text, textSize, kOnRenderSig, kOnRenderMask, (int)sizeof(kOnRenderSig));
     if (!target) {
         LogW(L"CDXUTDialog::OnRender: prologue not found, captions keep the client's order");
         return false;
@@ -989,18 +1012,17 @@ bool HookDialogOnRender()
         // Two matches would mean the pattern is not specific enough; patching both would
         // redirect a function this mod knows nothing about.
         const DWORD used = (DWORD)(target + 1 - text);
-        if (FindPattern(target + 1, textSize - used, kOnRenderSig, kOnRenderMask,
-                        (int)sizeof(kOnRenderSig))) {
+        if (FindPattern(target + 1, textSize - used, kOnRenderSig, kOnRenderMask, (int)sizeof(kOnRenderSig))) {
             LogW(L"CDXUTDialog::OnRender: prologue is ambiguous, hook skipped");
             return false;
         }
         LogW(L"CDXUTDialog::OnRender found by signature at +0x%X", (unsigned)(target - base));
     }
-    BYTE* stub   = AddrOfDlgRenderStub();
+    BYTE* stub = AddrOfDlgRenderStub();
 
     int patched = 0;
     for (BYTE* p = text; p + 5 <= text + textSize; p++) {
-        if (*p != 0xE8) continue;                       // call rel32
+        if (*p != 0xE8) continue;   // call rel32
         int rel = *(int*)(p + 1);
         if (p + 5 + rel != target) continue;
 
@@ -1052,13 +1074,16 @@ static const char kDialogMask[12] = {
 
 typedef void(__fastcall* DialogDrawFn)(void* self, void* unused);
 static DialogDrawFn g_origDialogDraw = nullptr;
-static bool          g_dialogHooked = false;
+static bool g_dialogHooked = false;
 
 static void __fastcall DialogDrawDetour(void* self, void* unused);
 
 static BYTE* AddrOfDialogDetour()
 {
-    union { void(__fastcall* f)(void*, void*); BYTE* p; } u;
+    union {
+        void(__fastcall* f)(void*, void*);
+        BYTE* p;
+    } u;
     u.f = &DialogDrawDetour;
     return u.p;
 }
@@ -1076,7 +1101,8 @@ bool HookDialogDraw()
 {
     if (g_dialogHooked || !g_cfg.clientText || !g_sampBase) return g_dialogHooked;
 
-    BYTE* base = nullptr; DWORD size = 0;
+    BYTE* base = nullptr;
+    DWORD size = 0;
     if (!GetTextSection((HMODULE)g_sampBase, &base, &size)) return false;
 
     BYTE* target = FindPattern(base, size, kDialogPat, kDialogMask, 12);
@@ -1086,8 +1112,7 @@ bool HookDialogDraw()
     }
 
     const int kLen = 12;
-    BYTE* tramp = (BYTE*)::VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE,
-                                        PAGE_EXECUTE_READWRITE);
+    BYTE* tramp = (BYTE*)::VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     if (!tramp) return false;
     ::memcpy(tramp, target, kLen);
     tramp[kLen] = 0xE9;
@@ -1142,13 +1167,16 @@ bool HookDialogDraw()
 // ---------------------------------------------------------------------------
 typedef void(__fastcall* ScoreboardDrawFn)(void* self, void* unused);
 static ScoreboardDrawFn g_origScoreboardDraw = nullptr;
-static bool              g_sbHooked = false;
+static bool g_sbHooked = false;
 
 static void __fastcall ScoreboardDrawDetour(void* self, void* unused);
 
 static BYTE* AddrOfSbDetour()
 {
-    union { void(__fastcall* f)(void*, void*); BYTE* p; } u;
+    union {
+        void(__fastcall* f)(void*, void*);
+        BYTE* p;
+    } u;
     u.f = &ScoreboardDrawDetour;
     return u.p;
 }
@@ -1170,7 +1198,7 @@ static void __fastcall ScoreboardDrawDetour(void* self, void* unused)
 bool HookScoreboardDraw()
 {
     if (!g_cfg.scoreboardUnder) return false;
-    if (!g_sbScanned) FindScoreboardSlot();      // also fills g_sbDraw
+    if (!g_sbScanned) FindScoreboardSlot();   // also fills g_sbDraw
     if (!g_sbDraw) return false;
     if (g_sbHooked) return true;
 
@@ -1215,7 +1243,8 @@ bool HookScoreboardDraw()
 bool HookTextDraw()
 {
     if (!g_sampBase) return false;
-    BYTE* base = nullptr; DWORD size = 0;
+    BYTE* base = nullptr;
+    DWORD size = 0;
     if (!GetTextSection(g_sampBase, &base, &size)) return false;
 
     BYTE* thunk = FindPattern(base, size, kThunkPat, kThunkMask, 19);
@@ -1240,17 +1269,17 @@ bool HookTextDraw()
 
     // The operand is an int: if the detour sits more than 2 GB away the cast wraps
     // and the jmp silently lands somewhere else.
-    if (!FitsRel32(thunk + samp::kThunkTextJmpOp, (const void*)AddrOfTdDetour(),
-                   L"TextDraw detour")) {
-        return false;
-    }
+    if (!FitsRel32(thunk + samp::kThunkTextJmpOp, (const void*)AddrOfTdDetour(), L"TextDraw detour")) { return false; }
 
     FreezeThreads();
     DWORD newRel = (DWORD)(AddrOfTdDetour() - (thunk + samp::kThunkTextJmpEnd));
     bool ok = WriteMemory(thunk + samp::kThunkTextJmpOp, &newRel, 4);
     UnfreezeThreads();
 
-    if (!ok) { LogW(L"patching failed (VirtualProtect)"); return false; }
+    if (!ok) {
+        LogW(L"patching failed (VirtualProtect)");
+        return false;
+    }
 
     LogW(L"target: samp.dll signature matched, CTextDraw::Draw RVA=0x%X (text renderer 0x%X)",
          (unsigned)(thunk - (BYTE*)g_sampBase), (unsigned)(realAddr - (BYTE*)g_sampBase));
@@ -1264,9 +1293,9 @@ bool HookTextDraw()
 // ---------------------------------------------------------------------------
 typedef void(__stdcall* GameTextFn)(char* text, int time, int style);
 static GameTextFn g_origGameText = nullptr;   // trampoline
-static BYTE*      g_gtTarget = nullptr;
-static BYTE       g_gtOrigBytes[samp::kGameTextProlog] = { 0 };
-static bool       g_gtHooked = false;
+static BYTE* g_gtTarget = nullptr;
+static BYTE g_gtOrigBytes[samp::kGameTextProlog] = { 0 };
+static bool g_gtHooked = false;
 
 static const BYTE kGtPat[10] = { 0x55, 0x8B, 0xEC, 0x81, 0x7D, 0x10, 0xC8, 0x00, 0x00, 0x00 };
 static const char kGtMask[10] = { 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x' };
@@ -1274,7 +1303,10 @@ static const char kGtMask[10] = { 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', '
 static void __stdcall GameTextDetour(char* text, int time, int style)
 {
     if (!g_origGameText) return;
-    if (!text || !g_cfg.gameTextEnabled) { g_origGameText(text, time, style); return; }
+    if (!text || !g_cfg.gameTextEnabled) {
+        g_origGameText(text, time, style);
+        return;
+    }
 
     // Style gate: [gametext] ignore_styles lists the styles that keep the
     // game's own renderer (empty by default).
@@ -1299,7 +1331,7 @@ static void __stdcall GameTextDetour(char* text, int time, int style)
 
     // ~k~~KEY~ is expanded by the game before it draws; our path has to do the same,
     // otherwise the label of the current binding is missing.
-    char  kbuf[0x200 * 2];
+    char kbuf[0x200 * 2];
     text = (char*)ExpandKeys(text, kbuf, sizeof(kbuf));
 
     // The packet buffer is only guaranteed up to the terminating NUL.
@@ -1308,10 +1340,16 @@ static void __stdcall GameTextDetour(char* text, int time, int style)
     for (; len < 0x200 - 1 && text[len]; len++) {
         if ((unsigned char)text[len] >= 0x80) need = true;
     }
-    if (!need && !g_cfg.redrawAscii) { g_origGameText(text, time, style); return; }
+    if (!need && !g_cfg.redrawAscii) {
+        g_origGameText(text, time, style);
+        return;
+    }
 
     std::wstring w = ToWide(text, len);
-    if (w.empty()) { g_origGameText(text, time, style); return; }
+    if (w.empty()) {
+        g_origGameText(text, time, style);
+        return;
+    }
 
     // The time is passed through untouched for every style: the client's own
     // clamps (style 0 -> 9 s, style 1 -> 8 s fade loop, style 5 -> 3 s plus a
@@ -1329,7 +1367,10 @@ static void __stdcall GameTextDetour(char* text, int time, int style)
     // call uses a normal style instead.
     char blank[0x218];
     int n = 0;
-    while (text[n] && n < 0x1FF) { blank[n] = ' '; n++; }
+    while (text[n] && n < 0x1FF) {
+        blank[n] = ' ';
+        n++;
+    }
     blank[n] = 0;
 
     g_origGameText(blank, time, (style == 0) ? 1 : style);
@@ -1338,11 +1379,15 @@ static void __stdcall GameTextDetour(char* text, int time, int style)
 bool HookGameText()
 {
     if (!g_sampBase) return false;
-    BYTE* base = nullptr; DWORD size = 0;
+    BYTE* base = nullptr;
+    DWORD size = 0;
     if (!GetTextSection(g_sampBase, &base, &size)) return false;
 
     BYTE* p = FindPattern(base, size, kGtPat, kGtMask, 10);
-    if (!p) { LogW(L"signature for CGame::DisplayGameText not found"); return false; }
+    if (!p) {
+        LogW(L"signature for CGame::DisplayGameText not found");
+        return false;
+    }
 
     g_gtTarget = p;
     const int kLen = samp::kGameTextProlog;
@@ -1352,7 +1397,10 @@ bool HookGameText()
 
     ::memcpy(tramp, p, kLen);
     tramp[kLen] = 0xE9;
-    if (!FitsRel32(tramp + kLen, p + kLen, L"trampoline jump back")) { ::VirtualFree(tramp, 0, MEM_RELEASE); return false; }
+    if (!FitsRel32(tramp + kLen, p + kLen, L"trampoline jump back")) {
+        ::VirtualFree(tramp, 0, MEM_RELEASE);
+        return false;
+    }
     *(int*)(tramp + kLen + 1) = (int)((p + kLen) - (tramp + kLen + 5));
     g_origGameText = (GameTextFn)tramp;
 
@@ -1403,46 +1451,40 @@ bool HookGameText()
 // ---------------------------------------------------------------------------
 typedef int(__cdecl* MenuEncoderFn)(void);
 static MenuEncoderFn g_origMenuEncoder = nullptr;
-static BYTE*          g_menuTarget = nullptr;
-static BYTE           g_menuOrigBytes[5] = { 0 };
-static bool           g_menuHooked = false;
-static BYTE*          g_menuBuf = nullptr;   // display list (absolute address)
-static DWORD*         g_menuObj = nullptr;   // pointer to the state object
+static BYTE* g_menuTarget = nullptr;
+static BYTE g_menuOrigBytes[5] = { 0 };
+static bool g_menuHooked = false;
+static BYTE* g_menuBuf = nullptr;    // display list (absolute address)
+static DWORD* g_menuObj = nullptr;   // pointer to the state object
 
 static const BYTE kMenuPat[32] = {
-    0xB8, 0x00, 0x00, 0x00, 0x00,              // mov eax, <display list>
-    0x8B, 0x0D, 0x00, 0x00, 0x00, 0x00,        // mov ecx, [<object>]
-    0x89, 0x41, 0x14,                          // mov [ecx+0x14], eax
-    0xFF, 0x15, 0x00, 0x00, 0x00, 0x00,        // call [<renderer>]
-    0x8B, 0x0D, 0x00, 0x00, 0x00, 0x00,        // mov ecx, [<object>]
-    0x8B, 0x81, 0xC5, 0x00, 0x00, 0x00,        // mov eax, [ecx+0xC5]
+    0xB8, 0x00, 0x00, 0x00, 0x00,         // mov eax, <display list>
+    0x8B, 0x0D, 0x00, 0x00, 0x00, 0x00,   // mov ecx, [<object>]
+    0x89, 0x41, 0x14,                     // mov [ecx+0x14], eax
+    0xFF, 0x15, 0x00, 0x00, 0x00, 0x00,   // call [<renderer>]
+    0x8B, 0x0D, 0x00, 0x00, 0x00, 0x00,   // mov ecx, [<object>]
+    0x8B, 0x81, 0xC5, 0x00, 0x00, 0x00,   // mov eax, [ecx+0xC5]
 };
 
 static const char kMenuMask[32] = {
-    'x', '?', '?', '?', '?',
-    'x', 'x', '?', '?', '?', '?',
-    'x', 'x', 'x',
-    'x', 'x', '?', '?', '?', '?',
-    'x', 'x', '?', '?', '?', '?',
-    'x', 'x', 'x', 'x', 'x', 'x',
+    'x', '?', '?', '?', '?', 'x', 'x', '?', '?', '?', '?', 'x', 'x', 'x', 'x', 'x',
+    '?', '?', '?', '?', 'x', 'x', '?', '?', '?', '?', 'x', 'x', 'x', 'x', 'x', 'x',
 };
 
-static void*         g_menuSelf = nullptr;   // CMenu last passed to CMenu::Show
+static void* g_menuSelf = nullptr;   // CMenu last passed to CMenu::Show
 // The rectangle CMenu::Show laid the panel out in, in screen pixels. A row is only taken
 // when its pen falls inside this, so the HUD text the game keeps drawing while the menu is
 // up (money top right, clock and radio at the bottom) can never be caught.
-static RECT          g_menuPanel = { -1, -1, -1, -1 };
-static volatile DWORD g_menuUntil = 0;       // tick until which panel text counts as menu text
+static RECT g_menuPanel = { -1, -1, -1, -1 };
+static volatile DWORD g_menuUntil = 0;   // tick until which panel text counts as menu text
 static volatile LONG g_menuShowDepth = 0;
 static volatile LONG g_menuCallsInShow = 0;
-static int           g_menuShowDumps = 0;
+static int g_menuShowDumps = 0;
 
 static int __cdecl MenuEncoderDetour(void)
 {
-    if (!g_origMenuEncoder) return 0;      // hook installed without a trampoline
-    if (g_menuShowDepth) {
-        g_menuCallsInShow++;
-    }
+    if (!g_origMenuEncoder) return 0;   // hook installed without a trampoline
+    if (g_menuShowDepth) { g_menuCallsInShow++; }
     return g_origMenuEncoder();
 }
 
@@ -1450,9 +1492,9 @@ static int __cdecl MenuEncoderDetour(void)
 // reached the client at all, and whether the encoder below is used for it.
 typedef void(__fastcall* MenuShowFn)(void* self, void* unused);
 static MenuShowFn g_origMenuShow = nullptr;
-static BYTE*      g_menuShowTarget = nullptr;
-static BYTE       g_menuShowOrigBytes[samp::kMenuShowProlog] = { 0 };
-static bool       g_menuShowHooked = false;
+static BYTE* g_menuShowTarget = nullptr;
+static BYTE g_menuShowOrigBytes[samp::kMenuShowProlog] = { 0 };
+static bool g_menuShowHooked = false;
 
 static const BYTE kShowPat[12] = {
     0x51, 0x53, 0x55, 0x56, 0x8B, 0xF1, 0x8A, 0x46, 0x01, 0x84, 0xC0, 0x57,
@@ -1466,20 +1508,20 @@ static void MenuComputePanel(void* self)
 {
     if (!self) return;
     const BYTE* b = (const BYTE*)self;
-    const float mx   = *(const float*)(b + 0x361);
-    const float my   = *(const float*)(b + 0x365);
-    const float w0   = *(const float*)(b + 0x369);
-    const float w1   = *(const float*)(b + 0x36D);
-    const BYTE  cols = b[0x371];
-    const int   sw   = *(const int*)samp::kAddrScreenW;
-    const int   sh   = *(const int*)samp::kAddrScreenH;
+    const float mx = *(const float*)(b + 0x361);
+    const float my = *(const float*)(b + 0x365);
+    const float w0 = *(const float*)(b + 0x369);
+    const float w1 = *(const float*)(b + 0x36D);
+    const BYTE cols = b[0x371];
+    const int sw = *(const int*)samp::kAddrScreenW;
+    const int sh = *(const int*)samp::kAddrScreenH;
     if (sw <= 0 || sh <= 0) return;
     if (!(mx > -100.0f && mx < 800.0f && my > -100.0f && my < 600.0f)) return;
     const float kx = (float)sw / 640.0f, ky = (float)sh / 448.0f;
-    const float w  = w0 + (cols > 1 ? w1 : 0.0f);
-    g_menuPanel.left   = (LONG)((mx - 10.0f) * kx);
-    g_menuPanel.top    = (LONG)((my - 24.0f) * ky);
-    g_menuPanel.right  = (LONG)((mx + w + 14.0f) * kx);
+    const float w = w0 + (cols > 1 ? w1 : 0.0f);
+    g_menuPanel.left = (LONG)((mx - 10.0f) * kx);
+    g_menuPanel.top = (LONG)((my - 24.0f) * ky);
+    g_menuPanel.right = (LONG)((mx + w + 14.0f) * kx);
     g_menuPanel.bottom = (LONG)((my + 280.0f) * ky);
 }
 
@@ -1488,7 +1530,7 @@ static void MenuComputePanel(void* self)
 static void MenuNoteTitle(void* self)
 {
     if (!self) return;
-    const char* title = (const char*)self + 1;      // CMenu::m_szTitle
+    const char* title = (const char*)self + 1;   // CMenu::m_szTitle
     const int n = (int)::strnlen(title, 32);
     if (n <= 0) return;
     NoteMenuTitle(ToWide(title, n));
@@ -1496,8 +1538,8 @@ static void MenuNoteTitle(void* self)
 
 static void __fastcall MenuShowDetour(void* self, void* unused)
 {
-    if (!g_origMenuShow) return;           // hook installed without a trampoline
-    g_menuSelf = self;                     // the CMenu the game is drawing now
+    if (!g_origMenuShow) return;   // hook installed without a trampoline
+    g_menuSelf = self;             // the CMenu the game is drawing now
     g_menuUntil = ::GetTickCount() + 3000;
 
     // The panel rectangle has to be known *before* the original runs: Show() is what draws the
@@ -1517,34 +1559,39 @@ static void __fastcall MenuShowDetour(void* self, void* unused)
 
     if (g_cfg.menuEnabled) {
         wchar_t hex[48];
-        const BYTE* t = (const BYTE*)self + 1;      // CMenu::m_szTitle
+        const BYTE* t = (const BYTE*)self + 1;   // CMenu::m_szTitle
         hex[0] = 0;
         for (int k = 0; k < 12; k++) {
             wchar_t one[8];
             swprintf_s(one, L"%02X", t[k]);
             wcscat_s(hex, one);
         }
-        LogDbg(L"menu shown: title=%s encoderCalls=%ld",
-             hex, (long)(g_menuCallsInShow - before));
+        LogDbg(L"menu shown: title=%s encoderCalls=%ld", hex, (long)(g_menuCallsInShow - before));
     }
 }
 
 bool HookMenuShow()
 {
     if (!g_sampBase) return false;
-    BYTE* base = nullptr; DWORD size = 0;
+    BYTE* base = nullptr;
+    DWORD size = 0;
     if (!GetTextSection(g_sampBase, &base, &size)) return false;
 
     BYTE* p = FindPattern(base, size, kShowPat, kShowMask, 12);
-    if (!p) { LogW(L"signature for CMenu::Show not found"); return false; }
+    if (!p) {
+        LogW(L"signature for CMenu::Show not found");
+        return false;
+    }
 
     const int kLen = samp::kMenuShowProlog;
-    BYTE* tramp = (BYTE*)::VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE,
-                                        PAGE_EXECUTE_READWRITE);
+    BYTE* tramp = (BYTE*)::VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     if (!tramp) return false;
     ::memcpy(tramp, p, kLen);
     tramp[kLen] = 0xE9;
-    if (!FitsRel32(tramp + kLen, p + kLen, L"trampoline jump back")) { ::VirtualFree(tramp, 0, MEM_RELEASE); return false; }
+    if (!FitsRel32(tramp + kLen, p + kLen, L"trampoline jump back")) {
+        ::VirtualFree(tramp, 0, MEM_RELEASE);
+        return false;
+    }
     *(int*)(tramp + kLen + 1) = (int)((p + kLen) - (tramp + kLen + 5));
     g_origMenuShow = (MenuShowFn)tramp;
 
@@ -1579,19 +1626,25 @@ bool HookMenuShow()
 bool HookMenu()
 {
     if (!g_sampBase) return false;
-    BYTE* base = nullptr; DWORD size = 0;
+    BYTE* base = nullptr;
+    DWORD size = 0;
     if (!GetTextSection(g_sampBase, &base, &size)) return false;
 
     BYTE* p = FindPattern(base, size, kMenuPat, kMenuMask, 32);
-    if (!p) { LogW(L"signature for the menu text encoder not found"); return false; }
+    if (!p) {
+        LogW(L"signature for the menu text encoder not found");
+        return false;
+    }
 
     g_menuTarget = p;
-    g_menuBuf = (BYTE*)*(DWORD*)(p + 1);        // mov eax, <display list>
-    g_menuObj = (DWORD*)*(DWORD*)(p + 7);       // mov ecx, [<object>]
-    if (!g_menuBuf || !g_menuObj) { LogW(L"menu encoder operands look wrong"); return false; }
+    g_menuBuf = (BYTE*)*(DWORD*)(p + 1);    // mov eax, <display list>
+    g_menuObj = (DWORD*)*(DWORD*)(p + 7);   // mov ecx, [<object>]
+    if (!g_menuBuf || !g_menuObj) {
+        LogW(L"menu encoder operands look wrong");
+        return false;
+    }
 
-    BYTE* tramp = (BYTE*)::VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE,
-                                        PAGE_EXECUTE_READWRITE);
+    BYTE* tramp = (BYTE*)::VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     if (!tramp) return false;
     ::memcpy(tramp, p, 5);
     tramp[5] = 0xE9;
@@ -1623,14 +1676,12 @@ bool HookMenu()
         return false;
     }
 
-    LogW(L"target: menu text encoder RVA=0x%X, display list at %p",
-         (unsigned)(p - (BYTE*)g_sampBase), (void*)g_menuBuf);
+    LogW(L"target: menu text encoder RVA=0x%X, display list at %p", (unsigned)(p - (BYTE*)g_sampBase),
+         (void*)g_menuBuf);
     LogW(L"menu text encoder hooked (diagnostics only)");
     g_menuHooked = true;
     return true;
 }
-
-
 
 // ---------------------------------------------------------------------------
 // GTA CFont::PrintString (gta_sa.exe 1.0 US, 0x71A700)
@@ -1647,12 +1698,11 @@ bool HookMenu()
 // ---------------------------------------------------------------------------
 typedef void(__cdecl* PrintStringFn)(float x, float y, const char* text);
 static PrintStringFn g_origPrintString = nullptr;
-static BYTE*          g_psTarget = nullptr;
-static BYTE           g_psOrigBytes[8] = { 0 };
-static bool           g_psHooked = false;
-static int            g_psLogs = 0;
-static BYTE*          g_gtaBase = nullptr;
-
+static BYTE* g_psTarget = nullptr;
+static BYTE g_psOrigBytes[8] = { 0 };
+static bool g_psHooked = false;
+static int g_psLogs = 0;
+static BYTE* g_gtaBase = nullptr;
 
 // ---- ~k~~KEY~ expansion ----------------------------------------------------
 //
@@ -1661,7 +1711,7 @@ static BYTE*          g_gtaBase = nullptr;
 // gta_sa.exe, which turns the control name into the label of the CURRENT binding
 // ("LMB", "F", ...). Calling the same function is the only way to stay correct when a
 // player rebinds a key.
-typedef void (__cdecl *ExpandKeyFn)(char* text);
+typedef void(__cdecl* ExpandKeyFn)(char* text);
 static ExpandKeyFn g_expandKey = nullptr;
 
 // The expander lives in gta_sa.exe, not in samp.dll: the client's TextDraw
@@ -1679,7 +1729,7 @@ static ExpandKeyFn g_expandKey = nullptr;
 static const BYTE kKeyXpPat[13] = {
     0x8B, 0x54, 0x24, 0x04, 0x81, 0xEC, 0x30, 0x03, 0x00, 0x00, 0x55, 0x33, 0xED,
 };
-static const char kKeyXpMask[13] = { 'x','x','x','x','x','x','x','x','x','x','x','x','x' };
+static const char kKeyXpMask[13] = { 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x' };
 
 static void ResolveKeyExpander()
 {
@@ -1688,7 +1738,8 @@ static void ResolveKeyExpander()
     // enabled = off the expander still has to work, so look the module up here.
     if (!g_gtaBase) g_gtaBase = (BYTE*)::GetModuleHandleW(L"gta_sa.exe");
     if (!g_gtaBase) return;
-    BYTE* base = nullptr; DWORD size = 0;
+    BYTE* base = nullptr;
+    DWORD size = 0;
     if (!GetTextSection((HMODULE)g_gtaBase, &base, &size)) return;
 
     BYTE* p = FindPattern(base, size, kKeyXpPat, kKeyXpMask, 13);
@@ -1716,7 +1767,6 @@ static const char* ExpandKeys(const char* text, char* buf, size_t size)
     return buf;
 }
 
-
 // sub esp,0x10 / push ebx / mov ebx,[esp+0x20] / mov al,[ebx] / cmp al,'*'
 static const BYTE kPsPat[12] = {
     0x83, 0xEC, 0x10, 0x53, 0x8B, 0x5C, 0x24, 0x20, 0x8A, 0x03, 0x3C, 0x2A,
@@ -1727,7 +1777,8 @@ static const char kPsMask[12] = {
 
 static bool HasHighByte(const char* s)
 {
-    for (int i = 0; s[i] && i < 512; i++) if ((unsigned char)s[i] >= 0x80) return true;
+    for (int i = 0; s[i] && i < 512; i++)
+        if ((unsigned char)s[i] >= 0x80) return true;
     return false;
 }
 
@@ -1769,19 +1820,24 @@ static bool InMenuWindow(const char* text)
 // uses is taken over. The menu draws its title with one (style, scale) pair and
 // its rows with another, so a couple of tuples cover it; the scoreboard, 3D
 // labels and anything else use different ones and stay untouched.
-struct MenuFontSig { int style; float sx, sy; };
+struct MenuFontSig {
+    int style;
+    float sx, sy;
+};
 static MenuFontSig g_menuSigs[6];
-static int         g_menuSigCount = 0;
+static int g_menuSigCount = 0;
 
 static bool MenuSigKnown(int style, float sx, float sy)
 {
     for (int i = 0; i < g_menuSigCount; i++) {
         const float e = 0.01f;
-        if (g_menuSigs[i].style == style &&
-            ::fabs(g_menuSigs[i].sx - sx) < e && ::fabs(g_menuSigs[i].sy - sy) < e) return true;
+        if (g_menuSigs[i].style == style && ::fabs(g_menuSigs[i].sx - sx) < e && ::fabs(g_menuSigs[i].sy - sy) < e)
+            return true;
     }
     if (g_menuSigCount == 0) {   // first line of this menu: it defines the set
-        g_menuSigs[0].style = style; g_menuSigs[0].sx = sx; g_menuSigs[0].sy = sy;
+        g_menuSigs[0].style = style;
+        g_menuSigs[0].sx = sx;
+        g_menuSigs[0].sy = sy;
         g_menuSigCount = 1;
         return true;
     }
@@ -1808,18 +1864,18 @@ static bool MenuSigKnown(int style, float sx, float sy)
 // path as CFont::PrintString and returns the width the client itself would use. The setters below
 // are the ones CTextDraw::Draw makes before it prints. Addresses are gta_sa.exe 1.0 US, as listed
 // by gta-reversed (source/game_sa/Font.cpp).
-typedef void  (__cdecl* FontSetScaleFn)(float, float);   // 0x719380
-typedef void  (__cdecl* FontSetStyleFn)(int);            // 0x719490
-typedef void  (__cdecl* FontSetEdgeFn)(int);             // 0x719590
-typedef void  (__cdecl* FontSetPropFn)(int);             // 0x7195B0
-typedef float (__cdecl* FontStringWidthFn)(const char*, int, int);   // 0x71A0E0
+typedef void(__cdecl* FontSetScaleFn)(float, float);                // 0x719380
+typedef void(__cdecl* FontSetStyleFn)(int);                         // 0x719490
+typedef void(__cdecl* FontSetEdgeFn)(int);                          // 0x719590
+typedef void(__cdecl* FontSetPropFn)(int);                          // 0x7195B0
+typedef float(__cdecl* FontStringWidthFn)(const char*, int, int);   // 0x71A0E0
 
-static FontSetScaleFn    g_fontSetScale = nullptr;
-static FontSetStyleFn    g_fontSetStyle = nullptr;
-static FontSetEdgeFn     g_fontSetEdge  = nullptr;
-static FontSetPropFn     g_fontSetProp  = nullptr;
+static FontSetScaleFn g_fontSetScale = nullptr;
+static FontSetStyleFn g_fontSetStyle = nullptr;
+static FontSetEdgeFn g_fontSetEdge = nullptr;
+static FontSetPropFn g_fontSetProp = nullptr;
 static FontStringWidthFn g_fontStringWidth = nullptr;
-static bool              g_fontMetricsReady = false;
+static bool g_fontMetricsReady = false;
 
 static void InitClientFontMetrics()
 {
@@ -1827,11 +1883,11 @@ static void InitClientFontMetrics()
     if (!g_gtaBase) g_gtaBase = (BYTE*)::GetModuleHandleW(L"gta_sa.exe");
     if (!g_gtaBase) return;
     const BYTE* b = (const BYTE*)g_gtaBase;
-    g_fontSetScale    = (FontSetScaleFn)    (b + (0x719380 - 0x400000));
-    g_fontSetStyle    = (FontSetStyleFn)    (b + (0x719490 - 0x400000));
-    g_fontSetEdge     = (FontSetEdgeFn)     (b + (0x719590 - 0x400000));
-    g_fontSetProp     = (FontSetPropFn)     (b + (0x7195B0 - 0x400000));
-    g_fontStringWidth = (FontStringWidthFn) (b + (0x71A0E0 - 0x400000));
+    g_fontSetScale = (FontSetScaleFn)(b + (0x719380 - 0x400000));
+    g_fontSetStyle = (FontSetStyleFn)(b + (0x719490 - 0x400000));
+    g_fontSetEdge = (FontSetEdgeFn)(b + (0x719590 - 0x400000));
+    g_fontSetProp = (FontSetPropFn)(b + (0x7195B0 - 0x400000));
+    g_fontStringWidth = (FontStringWidthFn)(b + (0x71A0E0 - 0x400000));
     g_fontMetricsReady = true;
     LogW(L"client font metrics: GetStringWidth at gta_sa+0x71A0E0");
 }
@@ -1840,12 +1896,14 @@ static void InitClientFontMetrics()
 // difference. The first prefix is one character, so the last entry is the whole string's width.
 // Cached by (style, outline, letter size, text) because a TextDraw's string rarely changes while
 // its numeric fields do (a scoreboard updates every frame).
-struct AdvanceEntry { std::string key; std::vector<float> adv; };
+struct AdvanceEntry {
+    std::string key;
+    std::vector<float> adv;
+};
 static std::vector<AdvanceEntry> g_advCache;
 
-static bool ClientAdvanceVector(const std::string& ascii, float letterW, float letterH,
-                                int style, int outline, bool proportional,
-                                std::vector<float>* out)
+static bool ClientAdvanceVector(const std::string& ascii, float letterW, float letterH, int style, int outline,
+                                bool proportional, std::vector<float>* out)
 {
     out->clear();
     if (ascii.empty()) return false;
@@ -1853,7 +1911,10 @@ static bool ClientAdvanceVector(const std::string& ascii, float letterW, float l
     sprintf_s(head, "%d.%d.%d.%.4f.%.4f|", style, outline, proportional ? 1 : 0, letterW, letterH);
     std::string key = std::string(head) + ascii;
     for (size_t i = 0; i < g_advCache.size(); i++)
-        if (g_advCache[i].key == key) { *out = g_advCache[i].adv; return true; }
+        if (g_advCache[i].key == key) {
+            *out = g_advCache[i].adv;
+            return true;
+        }
 
     InitClientFontMetrics();
     if (!g_fontMetricsReady) return false;
@@ -1918,7 +1979,7 @@ static float ClientStringWidth(const char* text, float letterW, float letterH, i
 
 static void __cdecl PrintStringDetour(float x, float y, const char* text)
 {
-    if (!g_origPrintString) return;        // hook installed without a trampoline
+    if (!g_origPrintString) return;   // hook installed without a trampoline
 
     // Never while our own TextDraw path is inside the game's draw: that string is
     // already handled there.
@@ -1930,11 +1991,10 @@ static void __cdecl PrintStringDetour(float x, float y, const char* text)
     const bool want = HasHighByte(text) || g_cfg.redrawAscii;
     // A pen outside the panel CMenu::Show laid out is not a menu line. The HUD keeps drawing
     // through this same font while a menu is open, and those strings have to stay put.
-    const bool inPanel = g_menuPanel.right > g_menuPanel.left &&
-                         x >= (float)g_menuPanel.left && x <= (float)g_menuPanel.right &&
-                         y >= (float)g_menuPanel.top && y <= (float)g_menuPanel.bottom;
-    const bool inWindow = text && g_cfg.menuEnabled && g_textDrawDepth == 0 &&
-                          want && (InMenuObject(text) || (InMenuWindow(text) && inPanel));
+    const bool inPanel = g_menuPanel.right > g_menuPanel.left && x >= (float)g_menuPanel.left &&
+                         x <= (float)g_menuPanel.right && y >= (float)g_menuPanel.top && y <= (float)g_menuPanel.bottom;
+    const bool inWindow = text && g_cfg.menuEnabled && g_textDrawDepth == 0 && want &&
+                          (InMenuObject(text) || (InMenuWindow(text) && inPanel));
     if (!inWindow) {
         if (!MenuWindowActive()) g_menuSigCount = 0;
         g_origPrintString(x, y, text);
@@ -1944,10 +2004,10 @@ static void __cdecl PrintStringDetour(float x, float y, const char* text)
     const BYTE* gta = g_gtaBase;
     float scaleX = *(float*)(gta + (0xC71A64 - 0x400000));
     float scaleY = *(float*)(gta + (0xC71A68 - 0x400000));
-    BYTE  style  = *(BYTE*)(gta + (0xC71A94 - 0x400000));
-    BYTE  r = *(BYTE*)(gta + (0xC71A60 - 0x400000));
-    BYTE  g = *(BYTE*)(gta + (0xC71A61 - 0x400000));
-    BYTE  b = *(BYTE*)(gta + (0xC71A62 - 0x400000));
+    BYTE style = *(BYTE*)(gta + (0xC71A94 - 0x400000));
+    BYTE r = *(BYTE*)(gta + (0xC71A60 - 0x400000));
+    BYTE g = *(BYTE*)(gta + (0xC71A61 - 0x400000));
+    BYTE b = *(BYTE*)(gta + (0xC71A62 - 0x400000));
 
     // Text with the menu's own font state only: the scoreboard, 3D labels and
     // the rest are drawn with different (style, scale) pairs.
@@ -1985,7 +2045,7 @@ static void __cdecl PrintStringDetour(float x, float y, const char* text)
     // [menu] title_width, calibrated so the title occupies the horizontal space
     // the client gives it (71 px for "hello" at 40 px tall, measured on the same
     // menu). Lower it for narrower letters, raise it for wider ones.
-    const float aspect  = isTitle ? g_cfg.menuTitleWidth : 1.0f;
+    const float aspect = isTitle ? g_cfg.menuTitleWidth : 1.0f;
     const float advance = aspect;
 
     float drawY = y;
@@ -1996,15 +2056,20 @@ static void __cdecl PrintStringDetour(float x, float y, const char* text)
         drawY = y + g_cfg.menuTitleDy;
     }
     if (g_cfg.verbose) {
-        LogDbg(L"menu string: style=%d scale=%.2f/%.2f pen=(%.1f,%.1f) px=%d",
-               (int)style, scaleX, scaleY, x, y, px);
+        LogDbg(L"menu string: style=%d scale=%.2f/%.2f pen=(%.1f,%.1f) px=%d", (int)style, scaleX, scaleY, x, y, px);
     }
 
-    D3DCOLOR base = g_cfg.menuColor ? (0xFF000000u | g_cfg.menuColor)
-                                   : (0xFF000000u | ((DWORD)r << 16) | ((DWORD)g << 8) | b);
+    D3DCOLOR base =
+        g_cfg.menuColor ? (0xFF000000u | g_cfg.menuColor) : (0xFF000000u | ((DWORD)r << 16) | ((DWORD)g << 8) | b);
     std::vector<TextRun> runs = ParseColorRuns(w, base, g_cfg.braceColors);
 
-    struct Seg { std::wstring text; D3DCOLOR color; int font; int width; int symbol; };
+    struct Seg {
+        std::wstring text;
+        D3DCOLOR color;
+        int font;
+        int width;
+        int symbol;
+    };
     std::vector<Seg> segs;
     const int menuFace = (style == 0) ? g_cfg.menuTitleFont : g_cfg.menuFont;
     for (size_t i = 0; i < runs.size(); i++) {
@@ -2018,26 +2083,25 @@ static void __cdecl PrintStringDetour(float x, float y, const char* text)
     // Every advance has to be squeezed by the same factor, otherwise the next run
     // of a mixed Latin/CJK line starts where the unsqueezed text would have ended
     // and a gap opens up between the runs.
-    const float hs  = g_cfg.menuHScale;
+    const float hs = g_cfg.menuHScale;
 
     // A symbol keeps its own square: the menu squeeze applies to glyphs only.
-    auto advanceOf = [hs, advance](int width, int symbol) {
-        return (float)width * (symbol ? 1.0f : hs * advance);
-    };
+    auto advanceOf = [hs, advance](int width, int symbol) { return (float)width * (symbol ? 1.0f : hs * advance); };
     float totF = 0.0f;
     for (size_t i = 0; i < segs.size(); i++) totF += advanceOf(segs[i].width, segs[i].symbol);
     const int tot = (int)(totF + 0.5f);
 
     float penX = x;
     if (g_cfg.menuAlign == 1) penX = x - (float)tot * 0.5f;   // centre
-    else if (g_cfg.menuAlign == 2) penX = x - (float)tot;      // right
+    else if (g_cfg.menuAlign == 2)
+        penX = x - (float)tot;   // right
 
     // The outline is drawn as that many pixels around the glyphs, so a fixed number
     // looks thin on the title (drawn much larger) and right on the rows. Both are
     // therefore read at a 20-px reference size and scaled, and the title has its own
     // pair: it is a heading, not a row.
     const int refOutline = isTitle ? g_cfg.menuTitleOutline : g_cfg.menuOutline;
-    const int refShadow  = isTitle ? g_cfg.menuTitleShadow  : g_cfg.menuShadow;
+    const int refShadow = isTitle ? g_cfg.menuTitleShadow : g_cfg.menuShadow;
     int outlinePx = (int)((float)refOutline * (float)px / 20.0f + 0.5f);
     if (refOutline > 0 && outlinePx < 1) outlinePx = 1;
     // Same reference size for the shadow, so it keeps its distance from the outline
@@ -2051,25 +2115,25 @@ static void __cdecl PrintStringDetour(float x, float y, const char* text)
 
     for (size_t i = 0; i < segs.size(); i++) {
         DrawItem it;
-        it.text   = segs[i].text;
-        it.x      = penX;
-        it.y      = drawY;
-        it.px     = px;
+        it.text = segs[i].text;
+        it.x = penX;
+        it.y = drawY;
+        it.px = px;
         it.fontId = segs[i].font;
-        it.color  = segs[i].color;
-        it.color2 = 0xFF000000u;                       // outline stays opaque
+        it.color = segs[i].color;
+        it.color2 = 0xFF000000u;   // outline stays opaque
         it.shadowColor = ((DWORD)g_cfg.menuShadowAlpha << 24) | (g_cfg.menuShadowColor & 0x00FFFFFFu);
-        it.outlineSize = outlinePx;           // the game outlines its menu text
-        it.scaleX      = hs * aspect;         // GDI metrics are a touch wider than the client's
-        it.shadowSize  = shadowPx;
-        it.menu        = true;            // drawn below the scoreboard panel
+        it.outlineSize = outlinePx;   // the game outlines its menu text
+        it.scaleX = hs * aspect;      // GDI metrics are a touch wider than the client's
+        it.shadowSize = shadowPx;
+        it.menu = true;   // drawn below the scoreboard panel
         if (segs[i].symbol) {
-            it.sprite      = segs[i].symbol;
-            it.text        = ArrowFallback(segs[i].symbol);
-            it.px          = segs[i].width;
-            it.y           = drawY + (float)SymbolOffsetPx(px);
+            it.sprite = segs[i].symbol;
+            it.text = ArrowFallback(segs[i].symbol);
+            it.px = segs[i].width;
+            it.y = drawY + (float)SymbolOffsetPx(px);
             it.outlineSize = 0;
-            it.shadowSize  = 0;
+            it.shadowSize = 0;
         }
         PushDrawItem(it);
         penX += advanceOf(segs[i].width, segs[i].symbol);
@@ -2078,7 +2142,8 @@ static void __cdecl PrintStringDetour(float x, float y, const char* text)
     if (g_psLogs < 24) {
         g_psLogs++;
         wchar_t raw[64], dec[64];
-        raw[0] = 0; dec[0] = 0;
+        raw[0] = 0;
+        dec[0] = 0;
         for (size_t k = 0; k < n && k < 12; k++) {
             wchar_t one[8];
             swprintf_s(one, L"%02X", (unsigned char)text[k]);
@@ -2090,29 +2155,38 @@ static void __cdecl PrintStringDetour(float x, float y, const char* text)
             wcscat_s(dec, one);
         }
         LogDbg(L"menu text: x=%.1f y=%.1f px=%d style=%d scale=(%.2f,%.2f) rgb=%02X%02X%02X "
-             L"raw=%s dec=%s",
-             x, y, px, (int)style, scaleX, scaleY, r, g, b, raw, dec);
+               L"raw=%s dec=%s",
+               x, y, px, (int)style, scaleX, scaleY, r, g, b, raw, dec);
     }
 }
 
 bool HookPrintString()
 {
     g_gtaBase = (BYTE*)::GetModuleHandleW(L"gta_sa.exe");
-    if (!g_gtaBase) { LogW(L"gta_sa.exe not found, no menu text probe"); return false; }
+    if (!g_gtaBase) {
+        LogW(L"gta_sa.exe not found, no menu text probe");
+        return false;
+    }
 
-    BYTE* base = nullptr; DWORD size = 0;
+    BYTE* base = nullptr;
+    DWORD size = 0;
     if (!GetTextSection((HMODULE)g_gtaBase, &base, &size)) return false;
 
     BYTE* p = FindPattern(base, size, kPsPat, kPsMask, 12);
-    if (!p) { LogW(L"signature for CFont::PrintString not found"); return false; }
+    if (!p) {
+        LogW(L"signature for CFont::PrintString not found");
+        return false;
+    }
 
-    const int kLen = 8;                      // sub esp,0x10 / push ebx / mov ebx,[esp+0x20]
-    BYTE* tramp = (BYTE*)::VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE,
-                                        PAGE_EXECUTE_READWRITE);
+    const int kLen = 8;   // sub esp,0x10 / push ebx / mov ebx,[esp+0x20]
+    BYTE* tramp = (BYTE*)::VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     if (!tramp) return false;
     ::memcpy(tramp, p, kLen);
     tramp[kLen] = 0xE9;
-    if (!FitsRel32(tramp + kLen, p + kLen, L"trampoline jump back")) { ::VirtualFree(tramp, 0, MEM_RELEASE); return false; }
+    if (!FitsRel32(tramp + kLen, p + kLen, L"trampoline jump back")) {
+        ::VirtualFree(tramp, 0, MEM_RELEASE);
+        return false;
+    }
     *(int*)(tramp + kLen + 1) = (int)((p + kLen) - (tramp + kLen + 5));
     g_origPrintString = (PrintStringFn)tramp;
 
@@ -2173,35 +2247,34 @@ static const BYTE kClientTextPat[11] = {
 static const char kClientTextMask[11] = {
     'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x',
 };
-static const int  kClientTextLen = 11;
+static const int kClientTextLen = 11;
 
-typedef void(__fastcall* CFontsDrawTextFn)(void* self, void* unused, void* sprite,
-                                           const char* text, long l, long t, long r, long b,
-                                           DWORD color, int shadow);
-typedef void(__fastcall* CFontsDrawLittleFn)(void* self, void* unused, void* sprite,
-                                             const char* text, long l, long t, long r, long b,
-                                             int format, DWORD color, int shadow);
+typedef void(__fastcall* CFontsDrawTextFn)(void* self, void* unused, void* sprite, const char* text, long l, long t,
+                                           long r, long b, DWORD color, int shadow);
+typedef void(__fastcall* CFontsDrawLittleFn)(void* self, void* unused, void* sprite, const char* text, long l, long t,
+                                             long r, long b, int format, DWORD color, int shadow);
 
-static void __fastcall ClientTextDetour0(void* self, void* unused, void* sprite,
-                                         const char* text, long l, long t, long r, long b,
-                                         DWORD color, int shadow);
-static void __fastcall ClientTextDetour1(void* self, void* unused, void* sprite,
-                                         const char* text, long l, long t, long r, long b,
-                                         int format, DWORD color, int shadow);
+static void __fastcall ClientTextDetour0(void* self, void* unused, void* sprite, const char* text, long l, long t,
+                                         long r, long b, DWORD color, int shadow);
+static void __fastcall ClientTextDetour1(void* self, void* unused, void* sprite, const char* text, long l, long t,
+                                         long r, long b, int format, DWORD color, int shadow);
 
 static const int kClientProlog = 7;
 static BYTE* g_ctTarget[2] = { nullptr, nullptr };
-static BYTE* g_ctTramp[2]  = { nullptr, nullptr };
-static BYTE  g_ctOrig[2][8] = {};
-static int   g_ctCount = 0;
+static BYTE* g_ctTramp[2] = { nullptr, nullptr };
+static BYTE g_ctOrig[2][8] = {};
+static int g_ctCount = 0;
 static DWORD g_ctLogged = 0;
 
-static void LogClientText(int which, void* self, const char* text, long l, long t,
-                          long r, long b, DWORD colour, long format, DWORD caller)
+static void LogClientText(int which, void* self, const char* text, long l, long t, long r, long b, DWORD colour,
+                          long format, DWORD caller)
 {
     if (!g_cfg.verbose) return;
 
-    static struct { int which; char str[40]; } seen[64];
+    static struct {
+        int which;
+        char str[40];
+    } seen[64];
     static int seenCount = 0;
 
     char head[40] = { 0 };
@@ -2213,7 +2286,7 @@ static void LogClientText(int which, void* self, const char* text, long l, long 
             for (int i = 0; i < 39 && text[i]; i++) {
                 unsigned char c = (unsigned char)text[i];
                 shown[i] = (c >= 0x20 && c < 0x7F) ? (char)c : '.';
-                head[i]  = shown[i];
+                head[i] = shown[i];
             }
             for (int i = 0; i < 16 && text[i]; i++) {
                 wchar_t one[8];
@@ -2238,24 +2311,23 @@ static void LogClientText(int which, void* self, const char* text, long l, long 
 
     int fontH = 0, littleH = 0;
     if (self) {
-        fontH   = *(int*)((BYTE*)self + 32);
+        fontH = *(int*)((BYTE*)self + 32);
         littleH = *(int*)((BYTE*)self + 36);
     }
 
     LogDbg(L"ui text: %s ret=+0x%X rect=(%ld,%ld)-(%ld,%ld) fmt=%03lX colour=%08X font=%d/%d hex=[%s] str=\"%S\"",
-           which ? L"little" : L"text",
-           (unsigned)(caller - (DWORD)g_sampBase),
-           l, t, r, b, format, colour, fontH, littleH, hex, shown);
+           which ? L"little" : L"text", (unsigned)(caller - (DWORD)g_sampBase), l, t, r, b, format, colour, fontH,
+           littleH, hex, shown);
 }
 
-static void __fastcall ClientTextDetour(void* self, void* unused, void* sprite,
-                                        const char* text, long l, long t, long r, long b,
-                                        DWORD color, int shadow);
+static void __fastcall ClientTextDetour(void* self, void* unused, void* sprite, const char* text, long l, long t,
+                                        long r, long b, DWORD color, int shadow);
 
 bool HookClientText()
 {
     if (!g_sampBase) return false;
-    BYTE* base = nullptr; DWORD size = 0;
+    BYTE* base = nullptr;
+    DWORD size = 0;
     if (!GetTextSection((HMODULE)g_sampBase, &base, &size)) return false;
 
     // The two call sites differ only in their branch displacements, so the shared
@@ -2270,7 +2342,10 @@ bool HookClientText()
         found[n++] = p;
         p += kClientTextLen;
     }
-    if (n < 2) { LogW(L"client text signatures not found (%d)", n); return false; }
+    if (n < 2) {
+        LogW(L"client text signatures not found (%d)", n);
+        return false;
+    }
 
     LogW(L"client text: DrawText at samp.dll+0x%X, DrawLittleText at samp.dll+0x%X",
          (unsigned)(found[0] - (BYTE*)g_sampBase), (unsigned)(found[1] - (BYTE*)g_sampBase));
@@ -2278,8 +2353,7 @@ bool HookClientText()
     void* detours[2] = { (void*)&ClientTextDetour0, (void*)&ClientTextDetour1 };
     for (int i = 0; i < 2; i++) {
         BYTE* target = found[i];
-        BYTE* tramp = (BYTE*)::VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE,
-                                            PAGE_EXECUTE_READWRITE);
+        BYTE* tramp = (BYTE*)::VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
         if (!tramp) return false;
         ::memcpy(tramp, target, kClientProlog);
         tramp[kClientProlog] = 0xE9;
@@ -2297,12 +2371,16 @@ bool HookClientText()
         BYTE patch[8];
         patch[0] = 0xE9;
         *(int*)(patch + 1) = (int)((BYTE*)detours[i] - (target + 5));
-        patch[5] = 0x90; patch[6] = 0x90;
+        patch[5] = 0x90;
+        patch[6] = 0x90;
 
         FreezeThreads();
         bool ok = WriteMemory(target, patch, kClientProlog);
         UnfreezeThreads();
-        if (!ok) { LogW(L"client text patch failed"); return false; }
+        if (!ok) {
+            LogW(L"client text patch failed");
+            return false;
+        }
     }
     g_ctCount = 2;
     LogW(L"client text hooks installed (log only)");
@@ -2353,14 +2431,12 @@ static int SafeStrLen(const char* text, int maxLen)
     }
 }
 
-
 // The project does not link the D3DX SDK headers, so the little of ID3DXFont this
 // needs is declared here: the interface is opaque, only its vtable slots are used.
 struct ID3DXFont;
 struct ID3DXSprite;
-typedef struct D3DXFONT_DESCA
-{
-    INT  Height;
+typedef struct D3DXFONT_DESCA {
+    INT Height;
     UINT Width;
     UINT Weight;
     UINT MipLevels;
@@ -2378,9 +2454,12 @@ typedef HRESULT(STDMETHODCALLTYPE* FontGetDescAFn)(ID3DXFont*, D3DXFONT_DESCA*);
 // passes belongs to it. Cached because this sits in the render path.
 static const D3DXFONT_DESCA* LookupFontDesc(ID3DXFont* font)
 {
-    struct Slot { ID3DXFont* font; D3DXFONT_DESCA desc; };
+    struct Slot {
+        ID3DXFont* font;
+        D3DXFONT_DESCA desc;
+    };
     static Slot cache[6] = {};
-    static int  next = 0;
+    static int next = 0;
     if (!font) return nullptr;
     for (int i = 0; i < 6; i++)
         if (cache[i].font == font) return &cache[i].desc;
@@ -2428,7 +2507,7 @@ static DWORD CallerRva(const BYTE* addr)
 static void StripChatColourTags(const char* src, int len, char* dst, size_t cap)
 {
     size_t o = 0;
-    for (int i = 0; i < len && src[i]; ) {
+    for (int i = 0; i < len && src[i];) {
         if (src[i] == '{' && i + 7 < len && src[i + 7] == '}') {
             bool hex = true;
             for (int k = 1; k <= 6; k++) {
@@ -2438,7 +2517,10 @@ static void StripChatColourTags(const char* src, int len, char* dst, size_t cap)
                     break;
                 }
             }
-            if (hex) { i += 8; continue; }
+            if (hex) {
+                i += 8;
+                continue;
+            }
         }
         if (o + 1 >= cap) break;
         dst[o++] = src[i++];
@@ -2455,10 +2537,8 @@ static void StripChatColourTags(const char* src, int len, char* dst, size_t cap)
 // client's fonts, DXUT's (list box, static text, buttons), the chat's and the
 // license-plate / object-material ones alike.
 // ---------------------------------------------------------------------------
-typedef INT(STDMETHODCALLTYPE* FontDrawTextAFn)(ID3DXFont*, ID3DXSprite*, const char*,
-                                                INT, RECT*, DWORD, D3DCOLOR);
-typedef INT(STDMETHODCALLTYPE* FontDrawTextWFn)(ID3DXFont*, ID3DXSprite*, const wchar_t*,
-                                                INT, RECT*, DWORD, D3DCOLOR);
+typedef INT(STDMETHODCALLTYPE* FontDrawTextAFn)(ID3DXFont*, ID3DXSprite*, const char*, INT, RECT*, DWORD, D3DCOLOR);
+typedef INT(STDMETHODCALLTYPE* FontDrawTextWFn)(ID3DXFont*, ID3DXSprite*, const wchar_t*, INT, RECT*, DWORD, D3DCOLOR);
 
 static FontDrawTextAFn g_fontOrigA = nullptr;
 static FontDrawTextWFn g_fontOrigW = nullptr;
@@ -2466,16 +2546,16 @@ static bool g_fontVtHooked = false;
 
 // Counted once a second so the log answers "did the font hook fire at all?" without
 // switching the whole takeover to log mode.
-static LONG g_fontTaken   = 0;
+static LONG g_fontTaken = 0;
 static LONG g_fontDropped = 0;
-static LONG g_fontPassed  = 0;
+static LONG g_fontPassed = 0;
 static char g_lastShadowText[96] = { 0 };
 static DWORD g_lastShadowTick = 0;
 // Which font call set the record. A shadow is only meaningful for the body drawn right
 // after it: with F7 in the no-shadow state nothing is drawn at all, so without this the
 // record left over from the previous frame made the first line of the re-render claim a
 // shadow it does not have.
-static volatile LONG g_fontCallSeq  = 0;
+static volatile LONG g_fontCallSeq = 0;
 static volatile LONG g_lastShadowSeq = 0;
 
 // ---------------------------------------------------------------------------
@@ -2488,17 +2568,22 @@ static volatile LONG g_lastShadowSeq = 0;
 // therefore needs no new table: it learns its own sites from the first line it draws, at
 // the cost of that one line still showing the client's copies.
 // ---------------------------------------------------------------------------
-struct ShadowPass { const void* font; DWORD rva; DWORD tick; char text[96]; };
+struct ShadowPass {
+    const void* font;
+    DWORD rva;
+    DWORD tick;
+    char text[96];
+};
 static ShadowPass g_shadowPasses[16] = {};
-static int   g_shadowPassNext = 0;
+static int g_shadowPassNext = 0;
 static DWORD g_shadowSites[12] = { 0 };
-static int   g_shadowSiteCount = 0;
+static int g_shadowSiteCount = 0;
 
 // The wrapper call sites that draw the chat's body, learned the same way: the call that
 // matches a shadow record is the chat's, so its caller is remembered and the next frame
 // recognises it without waiting for the pairing.
 static DWORD g_chatBodySites[8] = { 0 };
-static int   g_chatBodySiteCount = 0;
+static int g_chatBodySiteCount = 0;
 
 // ---------------------------------------------------------------------------
 // Call sites, per client build
@@ -2513,15 +2598,20 @@ static int   g_chatBodySiteCount = 0;
 // copies stay beside this mod's glyphs until the line is repainted, and from then on the build
 // behaves like a measured one. Nothing is cached on disk, because the game folder sits under
 // Program Files and the write would be refused.
-struct KnownBuildSites { DWORD stamp; DWORD size; const char* shadow; const char* chat; };
+struct KnownBuildSites {
+    DWORD stamp;
+    DWORD size;
+    const char* shadow;
+    const char* chat;
+};
 static const KnownBuildSites kKnownBuildSites[] = {
-    { 0x5542F47A, 2199552, "63967,639A4,639D5,63A18,63A55,63A86,63AC9,63B02", "63BEA" },  // 0.3.7-R1
-    { 0x59C30C94, 2220032, "63A37,63A74,63AA5,63AE8,63B25,63B56,63B99,63BD2", "63CBA" },  // 0.3.7-R2
-    { 0x5C08E5BC, 1204224, "66DB7,66DF4,66E25,66E68,66EA5,66ED6,66F19,66F52", "6703A" },  // 0.3.7-R3
-    { 0x5C0B4243, 1204224, "66DB7,66DF4,66E25,66E68,66EA5,66ED6,66F19,66F52", "6703A" },  // 0.3.7-R3-1
-    { 0x5DD606CD, 1204224, "674F7,67534,67565,675A8,675E5,67616,67659,67692", "6777A" },  // 0.3.7-R4
-    { 0x6372C39E, 1204224, "67537,67574,675A5,675E8,67625,67656,67699,676D2", "677BA" },  // 0.3.7-R5
-    { 0x5A6A3130, 1466368, "66FA7,66FE4,67015,67058,67095,670C6,67109,67142", "6722A" },  // 0.3.DL
+    { 0x5542F47A, 2199552, "63967,639A4,639D5,63A18,63A55,63A86,63AC9,63B02", "63BEA" },   // 0.3.7-R1
+    { 0x59C30C94, 2220032, "63A37,63A74,63AA5,63AE8,63B25,63B56,63B99,63BD2", "63CBA" },   // 0.3.7-R2
+    { 0x5C08E5BC, 1204224, "66DB7,66DF4,66E25,66E68,66EA5,66ED6,66F19,66F52", "6703A" },   // 0.3.7-R3
+    { 0x5C0B4243, 1204224, "66DB7,66DF4,66E25,66E68,66EA5,66ED6,66F19,66F52", "6703A" },   // 0.3.7-R3-1
+    { 0x5DD606CD, 1204224, "674F7,67534,67565,675A8,675E5,67616,67659,67692", "6777A" },   // 0.3.7-R4
+    { 0x6372C39E, 1204224, "67537,67574,675A5,675E8,67625,67656,67699,676D2", "677BA" },   // 0.3.7-R5
+    { 0x5A6A3130, 1466368, "66FA7,66FE4,67015,67058,67095,670C6,67109,67142", "6722A" },   // 0.3.DL
 };
 
 // "63967,639A4,..." -> the array, skipping anything already known.
@@ -2534,7 +2624,11 @@ static int ParseSiteList(const char* csv, DWORD* out, int count, int cap)
         if (end == p) break;
         if (v) {
             bool known = false;
-            for (int i = 0; i < count; i++) if (out[i] == v) { known = true; break; }
+            for (int i = 0; i < count; i++)
+                if (out[i] == v) {
+                    known = true;
+                    break;
+                }
             if (!known) out[count++] = v;
         }
         p = (*end == ',') ? end + 1 : end;
@@ -2549,12 +2643,11 @@ static bool ClientBuildKey(DWORD* stamp, DWORD* size)
 {
     if (!g_sampBase || !stamp || !size) return false;
     *stamp = GetImageTimestamp(g_sampBase);
-    *size  = 0;
+    *size = 0;
     const std::wstring path = GetModulePath(g_sampBase);
     if (!path.empty()) {
         WIN32_FILE_ATTRIBUTE_DATA fa = {};
-        if (::GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fa))
-            *size = fa.nFileSizeLow;
+        if (::GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fa)) *size = fa.nFileSizeLow;
     }
     return *stamp != 0;
 }
@@ -2575,14 +2668,15 @@ void SeedKnownBuildSites()
     for (size_t i = 0; i < _countof(kKnownBuildSites); i++) {
         const KnownBuildSites& k = kKnownBuildSites[i];
         if (k.stamp != stamp || k.size != size) continue;
-        g_shadowSiteCount   = ParseSiteList(k.shadow, g_shadowSites, 0, 12);
+        g_shadowSiteCount = ParseSiteList(k.shadow, g_shadowSites, 0, 12);
         g_chatBodySiteCount = ParseSiteList(k.chat, g_chatBodySites, 0, 8);
-        LogW(L"sites: measured build %08X/%u, %d shadow and %d chat body site(s) seeded",
-             (unsigned)stamp, (unsigned)size, g_shadowSiteCount, g_chatBodySiteCount);
+        LogW(L"sites: measured build %08X/%u, %d shadow and %d chat body site(s) seeded", (unsigned)stamp,
+             (unsigned)size, g_shadowSiteCount, g_chatBodySiteCount);
         return;
     }
     LogW(L"sites: build %08X/%u is not one of the measured ones, its chat sites are learned "
-         L"from the first line", (unsigned)stamp, (unsigned)size);
+         L"from the first line",
+         (unsigned)stamp, (unsigned)size);
 }
 
 static bool ChatBodySiteKnown(DWORD rva)
@@ -2591,7 +2685,6 @@ static bool ChatBodySiteKnown(DWORD rva)
         if (g_chatBodySites[i] == rva) return true;
     return false;
 }
-
 
 static bool ShadowSiteKnown(DWORD rva)
 {
@@ -2613,7 +2706,7 @@ static void RememberShadowPass(const void* font, DWORD rva, const char* text)
     ShadowPass& p = g_shadowPasses[g_shadowPassNext];
     g_shadowPassNext = (g_shadowPassNext + 1) % 16;
     p.font = font;
-    p.rva  = rva;
+    p.rva = rva;
     p.tick = ::GetTickCount();
     int i = 0;
     for (; i < (int)sizeof(p.text) - 1 && text && text[i]; i++) p.text[i] = text[i];
@@ -2658,14 +2751,13 @@ static bool ShadowPassRecent(const void* font, const char* text)
 // Each window was read off the log (draw one chat line, one death message, and note the
 // ret= of every pass) and is checked against the module's own .text before it is used, so
 // a build that shifts its code simply gets no window instead of a wrong one.
-struct CallerWindow { DWORD lo, hi; };
-static CallerWindow g_chatWindow  = { 0, 0 };
+struct CallerWindow {
+    DWORD lo, hi;
+};
+static CallerWindow g_chatWindow = { 0, 0 };
 static CallerWindow g_deathWindow = { 0, 0 };
 
-static bool InWindow(const CallerWindow& w, DWORD rva)
-{
-    return w.lo && w.hi > w.lo && rva >= w.lo && rva < w.hi;
-}
+static bool InWindow(const CallerWindow& w, DWORD rva) { return w.lo && w.hi > w.lo && rva >= w.lo && rva < w.hi; }
 
 static bool WindowInText(const CallerWindow& w, const BYTE* text, DWORD textSize)
 {
@@ -2678,12 +2770,15 @@ void SelectClientCallerWindows(unsigned v0, unsigned v1, unsigned v2)
 {
     DWORD chatLo = 0, chatHi = 0, deathLo = 0, deathHi = 0;
     const wchar_t* build = L"unknown";
-    if (v0 == 0 && v1 == 3 && v2 == 8) {                 // 0.3.DL reports 0.3.8.0
-        chatLo = 0x66000;  chatHi = 0x68000;
-        deathLo = 0x69000; deathHi = 0x6A800;
+    if (v0 == 0 && v1 == 3 && v2 == 8) {   // 0.3.DL reports 0.3.8.0
+        chatLo = 0x66000;
+        chatHi = 0x68000;
+        deathLo = 0x69000;
+        deathHi = 0x6A800;
         build = L"0.3.DL";
-    } else if (v0 == 0 && v1 == 3 && v2 == 7) {          // 0.3.7-R1, chat measured at 0x63967
-        chatLo = 0x63000;  chatHi = 0x65000;
+    } else if (v0 == 0 && v1 == 3 && v2 == 7) {   // 0.3.7-R1, chat measured at 0x63967
+        chatLo = 0x63000;
+        chatHi = 0x65000;
         build = L"0.3.7";
     }
 
@@ -2691,42 +2786,37 @@ void SelectClientCallerWindows(unsigned v0, unsigned v1, unsigned v2)
     DWORD textSize = 0;
     GetSectionByName(g_sampBase, ".text", &text, &textSize);
 
-    const CallerWindow chat  = { chatLo, chatHi };
+    const CallerWindow chat = { chatLo, chatHi };
     const CallerWindow death = { deathLo, deathHi };
-    g_chatWindow  = WindowInText(chat,  text, textSize) ? chat  : CallerWindow{ 0, 0 };
+    g_chatWindow = WindowInText(chat, text, textSize) ? chat : CallerWindow{ 0, 0 };
     g_deathWindow = WindowInText(death, text, textSize) ? death : CallerWindow{ 0, 0 };
-    LogW(L"caller windows: build=%s .text=%u chat=%s(%X..%X) death=%s(%X..%X)",
-         build, (unsigned)textSize, g_chatWindow.lo ? L"on" : L"off", (unsigned)chat.lo,
-         (unsigned)chat.hi, g_deathWindow.lo ? L"on" : L"off", (unsigned)death.lo,
-         (unsigned)death.hi);
+    LogW(L"caller windows: build=%s .text=%u chat=%s(%X..%X) death=%s(%X..%X)", build, (unsigned)textSize,
+         g_chatWindow.lo ? L"on" : L"off", (unsigned)chat.lo, (unsigned)chat.hi, g_deathWindow.lo ? L"on" : L"off",
+         (unsigned)death.lo, (unsigned)death.hi);
 }
-
 
 // The last line the wrapper drew, to recognise the second pass the client's control
 // renderer makes: it calls this twice with the same rectangle and colour, once for its
 // shadow and once for the text.
 static std::wstring g_lastWrapperText;
-static RECT         g_lastWrapperRect = { 0, 0, 0, 0 };
-static DWORD        g_lastWrapperColour = 0;
-static DWORD        g_lastWrapperTick = 0;
+static RECT g_lastWrapperRect = { 0, 0, 0, 0 };
+static DWORD g_lastWrapperColour = 0;
+static DWORD g_lastWrapperTick = 0;
 // Which caller just had a translucent shadow pass dropped, so the line that follows it can
 // carry one copy of that shadow back. An edit box draws its text once and has no such pass,
 // which is why it must not get a copy: a black copy under white glyphs darkened them.
-static DWORD        g_controlShadowRva = 0xFFFFFFFFu;
-static DWORD        g_controlShadowTick = 0;
+static DWORD g_controlShadowRva = 0xFFFFFFFFu;
+static DWORD g_controlShadowTick = 0;
 
-
-static INT STDMETHODCALLTYPE FontDrawTextADetour(ID3DXFont*, ID3DXSprite*, const char*,
-                                                 INT, RECT*, DWORD, D3DCOLOR);
-static INT STDMETHODCALLTYPE FontDrawTextWDetour(ID3DXFont*, ID3DXSprite*, const wchar_t*,
-                                                 INT, RECT*, DWORD, D3DCOLOR);
+static INT STDMETHODCALLTYPE FontDrawTextADetour(ID3DXFont*, ID3DXSprite*, const char*, INT, RECT*, DWORD, D3DCOLOR);
+static INT STDMETHODCALLTYPE FontDrawTextWDetour(ID3DXFont*, ID3DXSprite*, const wchar_t*, INT, RECT*, DWORD, D3DCOLOR);
 
 // One line per font call: which caller, which face, which colour, and what this mod
 // did with it. The two ranges that matter are logged in full - a 200 ms throttle hid
 // every pass but the first of the death window's five, which is why the duplication
 // could not be read off the log - and everything else keeps the old throttle.
-static void LogFontPass(const wchar_t* what, const BYTE* retAddr, ID3DXFont* font,
-                        const char* text, int glyphs, RECT* rect, DWORD format, DWORD colour)
+static void LogFontPass(const wchar_t* what, const BYTE* retAddr, ID3DXFont* font, const char* text, int glyphs,
+                        RECT* rect, DWORD format, DWORD colour)
 {
     if (!g_cfg.verbose || !text || glyphs <= 1) return;
     const DWORD rva = CallerRva(retAddr);
@@ -2742,14 +2832,12 @@ static void LogFontPass(const wchar_t* what, const BYTE* retAddr, ID3DXFont* fon
     const D3DXFONT_DESCA* desc = LookupFontDesc(font);
     const long boxW = rect ? (rect->right - rect->left) : 0;
     if (desc)
-        LogDbg(L"font draw: ret=%s %s face=%S/%d/%d fmt=%03lX colour=%08X at=(%ld,%ld) w=%ld \"%S\"",
-               caller, what, desc->FaceName, (int)desc->Height, (int)desc->Weight,
-               (unsigned long)format, (unsigned)colour, rect ? rect->left : 0L,
-               rect ? rect->top : 0L, boxW, text);
+        LogDbg(L"font draw: ret=%s %s face=%S/%d/%d fmt=%03lX colour=%08X at=(%ld,%ld) w=%ld \"%S\"", caller, what,
+               desc->FaceName, (int)desc->Height, (int)desc->Weight, (unsigned long)format, (unsigned)colour,
+               rect ? rect->left : 0L, rect ? rect->top : 0L, boxW, text);
     else
-        LogDbg(L"font draw: ret=%s %s face=? fmt=%03lX colour=%08X at=(%ld,%ld) w=%ld \"%S\"",
-               caller, what, (unsigned long)format, (unsigned)colour, rect ? rect->left : 0L,
-               rect ? rect->top : 0L, boxW, text);
+        LogDbg(L"font draw: ret=%s %s face=? fmt=%03lX colour=%08X at=(%ld,%ld) w=%ld \"%S\"", caller, what,
+               (unsigned long)format, (unsigned)colour, rect ? rect->left : 0L, rect ? rect->top : 0L, boxW, text);
 }
 
 static void PatchFontVtable(ID3DXFont* font)
@@ -2771,18 +2859,16 @@ static void PatchFontVtable(ID3DXFont* font)
     LogW(L"font vtable hooked through D3DXCreateFont: DrawTextA/DrawTextW for every font");
 }
 
-typedef HRESULT(WINAPI* CreateFontAFn)(IDirect3DDevice9*, INT, UINT, UINT, UINT, BOOL,
-                                       DWORD, DWORD, DWORD, DWORD, LPCSTR, ID3DXFont**);
+typedef HRESULT(WINAPI* CreateFontAFn)(IDirect3DDevice9*, INT, UINT, UINT, UINT, BOOL, DWORD, DWORD, DWORD, DWORD,
+                                       LPCSTR, ID3DXFont**);
 static CreateFontAFn g_createFontA = nullptr;
 
-static HRESULT WINAPI CreateFontADetour(IDirect3DDevice9* dev, INT height, UINT width,
-                                        UINT weight, UINT mip, BOOL italic, DWORD charset,
-                                        DWORD precision, DWORD quality, DWORD pitch,
+static HRESULT WINAPI CreateFontADetour(IDirect3DDevice9* dev, INT height, UINT width, UINT weight, UINT mip,
+                                        BOOL italic, DWORD charset, DWORD precision, DWORD quality, DWORD pitch,
                                         LPCSTR face, ID3DXFont** font)
 {
     if (!g_createFontA) return E_FAIL;
-    HRESULT hr = g_createFontA(dev, height, width, weight, mip, italic, charset,
-                               precision, quality, pitch, face, font);
+    HRESULT hr = g_createFontA(dev, height, width, weight, mip, italic, charset, precision, quality, pitch, face, font);
     if (SUCCEEDED(hr) && font) PatchFontVtable(*font);
     return hr;
 }
@@ -2810,8 +2896,7 @@ static bool HookExport(const char* name, void* detour)
         return false;
     }
 
-    BYTE* tramp = (BYTE*)::VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE,
-                                        PAGE_EXECUTE_READWRITE);
+    BYTE* tramp = (BYTE*)::VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     if (!tramp) return false;
     ::memcpy(tramp, fn, 5);
     tramp[5] = 0xE9;
@@ -2820,7 +2905,10 @@ static bool HookExport(const char* name, void* detour)
     BYTE patch[9];
     patch[0] = 0xE9;
     *(int*)(patch + 1) = (int)((BYTE*)detour - (fn + 5));
-    patch[5] = 0x90; patch[6] = 0x90; patch[7] = 0x90; patch[8] = 0x90;
+    patch[5] = 0x90;
+    patch[6] = 0x90;
+    patch[7] = 0x90;
+    patch[8] = 0x90;
 
     DWORD old = 0;
     if (!::VirtualProtect(fn, 12, PAGE_EXECUTE_READWRITE, &old)) return false;
@@ -2847,10 +2935,8 @@ void LogFontTextSummary()
         LogDbg(L"font text: taken=%d dropped=%d passed=%d", (int)taken, (int)dropped, (int)passed);
 }
 
-
-static void TakeOverClientText(int which, void* self, void* sprite, const char* text,
-                               long l, long t, long r, long b, DWORD colour, long format,
-                               int forcePx, const wchar_t* wideText);
+static void TakeOverClientText(int which, void* self, void* sprite, const char* text, long l, long t, long r, long b,
+                               DWORD colour, long format, int forcePx, const wchar_t* wideText);
 
 // ---------------------------------------------------------------------------
 // CFontWrapper: the client's own ID3DXFont subclass, and the one DXUT uses for every
@@ -2875,17 +2961,16 @@ static void TakeOverClientText(int which, void* self, void* sprite, const char* 
 //   ret 0x1C                ; seven stack arguments
 // A __fastcall detour reads ECX as `this` and shifts every other argument by one -
 // which is what crashed the game. The detour is __stdcall with the real signature.
-typedef INT(__stdcall* WrapperDrawTextAFn)(void* self, void* sprite, const char* text,
-                                           int count, RECT* rect, DWORD format,
-                                           D3DCOLOR colour);
+typedef INT(__stdcall* WrapperDrawTextAFn)(void* self, void* sprite, const char* text, int count, RECT* rect,
+                                           DWORD format, D3DCOLOR colour);
 
 static WrapperDrawTextAFn g_wrapperOrigA = nullptr;
 static bool g_wrapperHooked = false;
 
-static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text, int count,
-                                     RECT* rect, DWORD format, D3DCOLOR colour)
+static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text, int count, RECT* rect, DWORD format,
+                                     D3DCOLOR colour)
 {
-    const bool measure = (format & 0x0400) != 0;      // DT_CALCRECT
+    const bool measure = (format & 0x0400) != 0;   // DT_CALCRECT
 
     if (g_cfg.verbose && text && rect) {
         static DWORD s_lastLog = 0;
@@ -2893,8 +2978,8 @@ static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text,
         if (now - s_lastLog >= 200) {
             s_lastLog = now;
             LogW(L"wrapper: ret=+0x%X rect=(%ld,%ld)-(%ld,%ld) fmt=%03lX colour=%08X count=%d chat=%ld \"%S\"",
-                 (unsigned)g_wrapperRetRva, rect->left, rect->top, rect->right, rect->bottom,
-                 (unsigned long)format, (unsigned)colour, count, (long)g_wrapperChatCall, text);
+                 (unsigned)g_wrapperRetRva, rect->left, rect->top, rect->right, rect->bottom, (unsigned long)format,
+                 (unsigned)colour, count, (long)g_wrapperChatCall, text);
         }
     }
 
@@ -2907,16 +2992,11 @@ static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text,
     // One glyph is a symbol (the death window's plate and icon) and is left to the client,
     // unless it is a printable character - a scoreboard cell is drawn one character at a
     // time and has to come from this font too.
-    const bool singlePrintable = (glyphs == 1 && text &&
-                                  (unsigned char)text[0] >= 0x20 &&
-                                  (unsigned char)text[0] < 0x7F);
-    if (!g_wrapperOrigA || g_cfg.clientText != 2 || !g_cfg.clientTextWrapper ||
-        measure || !sprite || !text || !rect ||
-        (glyphs <= 1 && !singlePrintable) ||
-        !ClientTextWanted(text, glyphs)) {
-
-        if (g_wrapperOrigA)
-            return g_wrapperOrigA(self, sprite, text, count, rect, format, colour);
+    const bool singlePrintable =
+        (glyphs == 1 && text && (unsigned char)text[0] >= 0x20 && (unsigned char)text[0] < 0x7F);
+    if (!g_wrapperOrigA || g_cfg.clientText != 2 || !g_cfg.clientTextWrapper || measure || !sprite || !text || !rect ||
+        (glyphs <= 1 && !singlePrintable) || !ClientTextWanted(text, glyphs)) {
+        if (g_wrapperOrigA) return g_wrapperOrigA(self, sprite, text, count, rect, format, colour);
         return 0;
     }
 
@@ -2981,8 +3061,7 @@ static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text,
         // the window: the line then got no outline here *and* the client's black copies stayed
         // on screen, which is the dark double image. The text still has to match, so widening
         // the call window (bounded in time) keeps the pairing exact and stops losing it.
-        const bool recent = age >= 0 && age <= 64 &&
-                            (::GetTickCount() - g_lastShadowTick) <= 200;
+        const bool recent = age >= 0 && age <= 64 && (::GetTickCount() - g_lastShadowTick) <= 200;
         if (recent && ::strcmp(plain, g_lastShadowText) == 0) {
             outline = 1;
             chatLine = true;
@@ -3007,7 +3086,7 @@ static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text,
             // Remember that this caller's line has a shadow, so the body that follows can
             // put one copy back instead of the pass we just dropped.
             if (g_wrapperRetRva != 0xFFFFFFFFu) {
-                g_controlShadowRva  = g_wrapperRetRva;
+                g_controlShadowRva = g_wrapperRetRva;
                 g_controlShadowTick = ::GetTickCount();
             }
             return (INT)px;
@@ -3018,15 +3097,13 @@ static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text,
     // passes over drew the label twice and it came out bolder and darker than the client's.
     {
         const DWORD now = ::GetTickCount();
-        const bool same = (now - g_lastWrapperTick) < 40 && colour == g_lastWrapperColour &&
-                          w == g_lastWrapperText &&
-                          g_lastWrapperRect.left == rect->left &&
-                          g_lastWrapperRect.top == rect->top &&
+        const bool same = (now - g_lastWrapperTick) < 40 && colour == g_lastWrapperColour && w == g_lastWrapperText &&
+                          g_lastWrapperRect.left == rect->left && g_lastWrapperRect.top == rect->top &&
                           g_lastWrapperRect.right == rect->right;
-        g_lastWrapperText  = w;
-        g_lastWrapperRect  = *rect;
+        g_lastWrapperText = w;
+        g_lastWrapperRect = *rect;
         g_lastWrapperColour = colour;
-        g_lastWrapperTick  = now;
+        g_lastWrapperTick = now;
         if (same) return (INT)px;
     }
 
@@ -3034,20 +3111,23 @@ static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text,
     // recorded and painted when that draw has finished.
     if (g_inPanelDraw) {
         PendingText item;
-        item.text   = w;
-        item.l = rect->left; item.t = rect->top; item.r = rect->right; item.b = rect->bottom;
+        item.text = w;
+        item.l = rect->left;
+        item.t = rect->top;
+        item.r = rect->right;
+        item.b = rect->bottom;
         item.colour = colour;
         item.format = (long)format;
-        item.px     = px;
+        item.px = px;
         item.weight = (weight > 0) ? weight : (int)g_cfg.clientTextWeight;
         item.fontId = chatLine ? g_cfg.clientTextChatFont : g_cfg.clientTextFont;
         item.scaleX = 1.0f;   // never scaled: the client computed the next piece's x from its own metrics
         // Same rule as the immediate path: a copy only when this caller's shadow pass was
         // dropped for it, which an edit box never has.
-        item.copies = (g_shadowCopies >= 0)
-                          ? g_shadowCopies
-                          : ((g_controlShadowRva == g_wrapperRetRva &&
-                              (::GetTickCount() - g_controlShadowTick) < 100) ? 1 : 0);
+        item.copies =
+            (g_shadowCopies >= 0)
+                ? g_shadowCopies
+                : ((g_controlShadowRva == g_wrapperRetRva && (::GetTickCount() - g_controlShadowTick) < 100) ? 1 : 0);
         PushPendingText(item);
         return (INT)px;
     }
@@ -3057,11 +3137,9 @@ static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text,
         const DWORD now = ::GetTickCount();
         if (now - s_lastDraw >= 200) {
             s_lastDraw = now;
-            LogW(L"draw: ours src=%s px=%d outline=%d weight=%d face=%d colour=%08X \"%S\"",
-                 g_drawSource, px,
-                 outline, (weight > 0) ? weight : (int)g_cfg.clientTextWeight,
-                 g_wrapperChatCall ? g_cfg.clientTextChatFont : g_cfg.clientTextFont,
-                 (unsigned)colour, text);
+            LogW(L"draw: ours src=%s px=%d outline=%d weight=%d face=%d colour=%08X \"%S\"", g_drawSource, px, outline,
+                 (weight > 0) ? weight : (int)g_cfg.clientTextWeight,
+                 g_wrapperChatCall ? g_cfg.clientTextChatFont : g_cfg.clientTextFont, (unsigned)colour, text);
         }
     }
 
@@ -3075,10 +3153,10 @@ static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text,
     // so it gets one copy at the configured offset - exactly the shadow the client drew.
     // Only when that pass really was dropped for this caller: an edit box paints its text
     // once, and a copy under it darkened white glyphs.
-    const bool controlShadow = !chatLine && g_controlShadowRva == g_wrapperRetRva &&
-                               (::GetTickCount() - g_controlShadowTick) < 100;
-    g_shadowCopies = outline ? ((chatShadow >= 2) ? 8 : (chatShadow <= 0 ? 0 : 4))
-                             : (chatLine ? 0 : (controlShadow ? 1 : 0));
+    const bool controlShadow =
+        !chatLine && g_controlShadowRva == g_wrapperRetRva && (::GetTickCount() - g_controlShadowTick) < 100;
+    g_shadowCopies =
+        outline ? ((chatShadow >= 2) ? 8 : (chatShadow <= 0 ? 0 : 4)) : (chatLine ? 0 : (controlShadow ? 1 : 0));
     // A chat line is drawn from CChat::Draw, whichever way the shadow ended up being
     // handled: it uses the face the client uses there, and Arial needs no horizontal
     // squeeze. Tying this to the shadow instead meant the chat fell back to the display
@@ -3086,7 +3164,7 @@ static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text,
     // client shadow showed beside them as a black copy.
     if (g_cfg.verbose && chatLine) {
         static DWORD s_last = 0;
-        static int   s_lastOutline = -1;
+        static int s_lastOutline = -1;
         const DWORD now = ::GetTickCount();
         if (outline != s_lastOutline || now - s_last > 1000) {
             s_lastOutline = outline;
@@ -3097,10 +3175,13 @@ static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text,
     g_fontIdOverride = chatLine ? g_cfg.clientTextChatFont : -1;
     g_hscaleOverride = -1.0f;
     const LONG prevWeight = (LONG)::InterlockedExchange(&g_weightOverride, (LONG)weight);
-    { const wchar_t* prevSrc = g_drawSource; g_drawSource = L"font";
-    TakeOverClientText(0, (void*)nullptr, sprite, nullptr, rect->left, rect->top, rect->right,
-                       rect->bottom, colour, (long)format, px, w.c_str());
-    g_drawSource = prevSrc; }
+    {
+        const wchar_t* prevSrc = g_drawSource;
+        g_drawSource = L"font";
+        TakeOverClientText(0, (void*)nullptr, sprite, nullptr, rect->left, rect->top, rect->right, rect->bottom, colour,
+                           (long)format, px, w.c_str());
+        g_drawSource = prevSrc;
+    }
     ::InterlockedExchange(&g_weightOverride, prevWeight);
     g_shadowCopies = -1;
     g_fontIdOverride = -1;
@@ -3108,9 +3189,8 @@ static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text,
     return (INT)px;
 }
 
-static INT __stdcall WrapperDrawTextADetour(void* self, void* sprite, const char* text,
-                                            int count, RECT* rect, DWORD format,
-                                            D3DCOLOR colour)
+static INT __stdcall WrapperDrawTextADetour(void* self, void* sprite, const char* text, int count, RECT* rect,
+                                            DWORD format, D3DCOLOR colour)
 {
     // The chat is the only wrapper caller that draws a line with a shadow the client
     // itself would have drawn. Two ways to know it: the per-build window, or a body site
@@ -3120,24 +3200,21 @@ static INT __stdcall WrapperDrawTextADetour(void* self, void* sprite, const char
         const BYTE* ret = (const BYTE*)_ReturnAddress();
         const BYTE* base = (const BYTE*)g_sampBase;
         const DWORD rva = base ? (DWORD)(ret - base) : 0xFFFFFFFFu;
-        const bool fromChat = g_chatRenderHooked
-                                  ? InChatRender()
-                                  : (InWindow(g_chatWindow, rva) || ChatBodySiteKnown(rva));
+        const bool fromChat =
+            g_chatRenderHooked ? InChatRender() : (InWindow(g_chatWindow, rva) || ChatBodySiteKnown(rva));
         ::InterlockedExchange(&g_wrapperChatCall, fromChat ? 1 : 0);
         g_wrapperRetRva = rva;
     }
     __try {
         return WrapperTextBody(self, sprite, text, count, rect, format, colour);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        if (g_wrapperOrigA)
-            return g_wrapperOrigA(self, sprite, text, count, rect, format, colour);
+        if (g_wrapperOrigA) return g_wrapperOrigA(self, sprite, text, count, rect, format, colour);
         return 0;
     }
 }
 
-typedef INT(__stdcall* WrapperDrawTextWFn)(void* self, void* sprite, const wchar_t* text,
-                                           int count, RECT* rect, DWORD format,
-                                           D3DCOLOR colour);
+typedef INT(__stdcall* WrapperDrawTextWFn)(void* self, void* sprite, const wchar_t* text, int count, RECT* rect,
+                                           DWORD format, D3DCOLOR colour);
 static WrapperDrawTextWFn g_wrapperOrigW = nullptr;
 
 // px and weight of the font the wrapper draws with, read from the ID3DXFont it holds.
@@ -3175,7 +3252,7 @@ static bool ClientTextWantedW(const wchar_t* text, int len)
 // client put them. A caller that measures before it draws is such a control, so its draws
 // stay with the client; nothing else in this client measures wide text.
 static DWORD g_measureCallers[8] = { 0 };
-static int   g_measureCallerCount = 0;
+static int g_measureCallerCount = 0;
 
 static bool MeasuredCaller(DWORD rva)
 {
@@ -3187,8 +3264,7 @@ static bool MeasuredCaller(DWORD rva)
 
 static void NoteMeasureCaller(DWORD rva)
 {
-    if (rva == 0 || rva == 0xFFFFFFFFu || MeasuredCaller(rva) || g_measureCallerCount >= 8)
-        return;
+    if (rva == 0 || rva == 0xFFFFFFFFu || MeasuredCaller(rva) || g_measureCallerCount >= 8) return;
     g_measureCallers[g_measureCallerCount++] = rva;
     LogW(L"wide text: caller +0x%X measures before it draws, its text stays with the client "
          L"(%d known)",
@@ -3217,9 +3293,15 @@ static void NoteMeasureCaller(DWORD rva)
 // label: it is drawn here, which is what puts a server's Chinese button caption or dialog
 // title on screen at all.
 // ---------------------------------------------------------------------------
-struct WideSite { DWORD rva; long l, t; bool editable; wchar_t last[64]; DWORD tick; };
+struct WideSite {
+    DWORD rva;
+    long l, t;
+    bool editable;
+    wchar_t last[64];
+    DWORD tick;
+};
 static WideSite g_wideSites[16] = {};
-static int      g_wideSiteCount = 0;
+static int g_wideSiteCount = 0;
 
 static WideSite* FindWideSite(DWORD rva, const RECT* rect, bool create)
 {
@@ -3229,8 +3311,12 @@ static WideSite* FindWideSite(DWORD rva, const RECT* rect, bool create)
     }
     if (!create || g_wideSiteCount >= 16) return nullptr;
     WideSite& s = g_wideSites[g_wideSiteCount++];
-    s.rva = rva; s.l = rect->left; s.t = rect->top;
-    s.editable = false; s.last[0] = 0; s.tick = 0;
+    s.rva = rva;
+    s.l = rect->left;
+    s.t = rect->top;
+    s.editable = false;
+    s.last[0] = 0;
+    s.tick = 0;
     return &s;
 }
 
@@ -3244,18 +3330,18 @@ static INT AnswerMeasureW(const wchar_t* text, int n, int px, RECT* rect)
     int width = 0, height = px;
     if (text && n > 0 && px > 0) {
         const std::wstring w(text, (size_t)n);
-        width  = MeasureTextWidth(w, px, g_cfg.clientTextFont);
+        width = MeasureTextWidth(w, px, g_cfg.clientTextFont);
         height = MeasureLineHeight(px, g_cfg.clientTextFont);
     }
     if (width <= 0) width = px / 2;
     if (height <= 0) height = px;
-    rect->right  = rect->left + width;
+    rect->right = rect->left + width;
     rect->bottom = rect->top + height;
     return height;
 }
 
-static INT __stdcall WrapperTextBodyW(void* self, void* sprite, const wchar_t* text,
-                                      int count, RECT* rect, DWORD format, D3DCOLOR colour)
+static INT __stdcall WrapperTextBodyW(void* self, void* sprite, const wchar_t* text, int count, RECT* rect,
+                                      DWORD format, D3DCOLOR colour)
 {
     if (!g_wrapperOrigW || !text || !rect)
         return g_wrapperOrigW ? g_wrapperOrigW(self, sprite, text, count, rect, format, colour) : 0;
@@ -3284,13 +3370,15 @@ static INT __stdcall WrapperTextBodyW(void* self, void* sprite, const wchar_t* t
             if (n <= 0) {
                 if (!site->editable)
                     LogW(L"wide text: +0x%X at (%ld,%ld) draws nothing, treated as an input "
-                         L"field", (unsigned)wRva, rect->left, rect->top);
+                         L"field",
+                         (unsigned)wRva, rect->left, rect->top);
                 site->editable = true;
             } else if (text) {
                 if (site->last[0] && ::wcscmp(site->last, text) != 0) {
                     if (!site->editable)
                         LogW(L"wide text: +0x%X at (%ld,%ld) holds editable text, left to the "
-                             L"client", (unsigned)wRva, rect->left, rect->top);
+                             L"client",
+                             (unsigned)wRva, rect->left, rect->top);
                     site->editable = true;
                 }
                 ::wcsncpy_s(site->last, _countof(site->last), text, _TRUNCATE);
@@ -3299,14 +3387,13 @@ static INT __stdcall WrapperTextBodyW(void* self, void* sprite, const wchar_t* t
         }
     }
 
-    if (!g_cfg.clientText || !g_cfg.clientTextWrapper || !g_cfg.clientTextWrapperWide ||
-        editable || !ClientTextWantedW(text, n)) {
+    if (!g_cfg.clientText || !g_cfg.clientTextWrapper || !g_cfg.clientTextWrapperWide || editable ||
+        !ClientTextWantedW(text, n)) {
         return g_wrapperOrigW(self, sprite, text, count, rect, format, colour);
     }
 
     int px = 0, weight = -1;
-    if (!WrapperFontMetrics(self, &px, &weight))
-        return g_wrapperOrigW(self, sprite, text, count, rect, format, colour);
+    if (!WrapperFontMetrics(self, &px, &weight)) return g_wrapperOrigW(self, sprite, text, count, rect, format, colour);
 
     // A measurement is answered here, not forwarded: the caller lays itself out from this
     // number (caret, selection, centring), so it has to be the width this mod will draw.
@@ -3320,7 +3407,7 @@ static INT __stdcall WrapperTextBodyW(void* self, void* sprite, const wchar_t* t
             // Remember that this caller's line has a shadow, so the body that follows can
             // put one copy back instead of the pass we just dropped.
             if (g_wrapperRetRva != 0xFFFFFFFFu) {
-                g_controlShadowRva  = g_wrapperRetRva;
+                g_controlShadowRva = g_wrapperRetRva;
                 g_controlShadowTick = ::GetTickCount();
             }
             return (INT)px;
@@ -3332,14 +3419,12 @@ static INT __stdcall WrapperTextBodyW(void* self, void* sprite, const wchar_t* t
     {
         const DWORD now = ::GetTickCount();
         const bool same = (now - g_lastWrapperTick) < 40 && colour == g_lastWrapperColour &&
-                          text == g_lastWrapperText &&
-                          g_lastWrapperRect.left == rect->left &&
-                          g_lastWrapperRect.top == rect->top &&
-                          g_lastWrapperRect.right == rect->right;
-        g_lastWrapperText  = text;
-        g_lastWrapperRect  = *rect;
+                          text == g_lastWrapperText && g_lastWrapperRect.left == rect->left &&
+                          g_lastWrapperRect.top == rect->top && g_lastWrapperRect.right == rect->right;
+        g_lastWrapperText = text;
+        g_lastWrapperRect = *rect;
         g_lastWrapperColour = colour;
-        g_lastWrapperTick  = now;
+        g_lastWrapperTick = now;
         if (same) return (INT)px;
     }
 
@@ -3347,50 +3432,54 @@ static INT __stdcall WrapperTextBodyW(void* self, void* sprite, const wchar_t* t
     // recorded and painted when that draw has finished.
     if (g_inPanelDraw) {
         PendingText item;
-        item.text   = std::wstring(text, (size_t)n);
-        item.l = rect->left; item.t = rect->top; item.r = rect->right; item.b = rect->bottom;
+        item.text = std::wstring(text, (size_t)n);
+        item.l = rect->left;
+        item.t = rect->top;
+        item.r = rect->right;
+        item.b = rect->bottom;
         item.colour = colour;
         item.format = (long)format;
-        item.px     = px;
+        item.px = px;
         item.weight = (weight > 0) ? weight : (int)g_cfg.clientTextWeight;
         item.fontId = g_cfg.clientTextFont;
         item.scaleX = 1.0f;
         // Same rule as the immediate path: a copy only when this caller's shadow pass was
         // dropped for it, which an edit box never has.
-        item.copies = (g_shadowCopies >= 0)
-                          ? g_shadowCopies
-                          : ((g_controlShadowRva == g_wrapperRetRva &&
-                              (::GetTickCount() - g_controlShadowTick) < 100) ? 1 : 0);
+        item.copies =
+            (g_shadowCopies >= 0)
+                ? g_shadowCopies
+                : ((g_controlShadowRva == g_wrapperRetRva && (::GetTickCount() - g_controlShadowTick) < 100) ? 1 : 0);
         PushPendingText(item);
         return (INT)px;
     }
 
-    const int    prevFace   = g_fontIdOverride;
-    const float  prevHs     = g_hscaleOverride;
-    const int    prevCopies = g_shadowCopies;
+    const int prevFace = g_fontIdOverride;
+    const float prevHs = g_hscaleOverride;
+    const int prevCopies = g_shadowCopies;
     // Same rule as the narrow entry point: one copy only for a caller whose translucent
     // shadow pass was thrown away above. The chat input never draws one, so it gets none -
     // an unconditional copy put black under its white text and darkened it.
-    g_shadowCopies   = (g_controlShadowRva == g_wrapperRetRva &&
-                        (::GetTickCount() - g_controlShadowTick) < 100) ? 1 : 0;
+    g_shadowCopies = (g_controlShadowRva == g_wrapperRetRva && (::GetTickCount() - g_controlShadowTick) < 100) ? 1 : 0;
     g_fontIdOverride = g_cfg.clientTextFont;
     g_hscaleOverride = -1.0f;
     const LONG prevWeight = (LONG)::InterlockedExchange(&g_weightOverride, (LONG)weight);
-    { const wchar_t* prevSrc = g_drawSource; g_drawSource = L"wrapper";
-    TakeOverClientText(0, self, sprite, nullptr, rect->left, rect->top, rect->right,
-                       rect->bottom, colour, (long)format, px, text);
-    g_drawSource = prevSrc; }
+    {
+        const wchar_t* prevSrc = g_drawSource;
+        g_drawSource = L"wrapper";
+        TakeOverClientText(0, self, sprite, nullptr, rect->left, rect->top, rect->right, rect->bottom, colour,
+                           (long)format, px, text);
+        g_drawSource = prevSrc;
+    }
     ::InterlockedExchange(&g_weightOverride, prevWeight);
     g_fontIdOverride = prevFace;
     g_hscaleOverride = prevHs;
-    g_shadowCopies   = prevCopies;
+    g_shadowCopies = prevCopies;
     ::InterlockedIncrement(&g_ctLogged);
     return (INT)px;
 }
 
-static INT __stdcall WrapperDrawTextWDetour(void* self, void* sprite, const wchar_t* text,
-                                            int count, RECT* rect, DWORD format,
-                                            D3DCOLOR colour)
+static INT __stdcall WrapperDrawTextWDetour(void* self, void* sprite, const wchar_t* text, int count, RECT* rect,
+                                            DWORD format, D3DCOLOR colour)
 {
     // The caller of the client's own vtable slot, captured here and not inside the body:
     // _ReturnAddress() in the body would name this detour, which is in this module and has
@@ -3399,8 +3488,7 @@ static INT __stdcall WrapperDrawTextWDetour(void* self, void* sprite, const wcha
     __try {
         return WrapperTextBodyW(self, sprite, text, count, rect, format, colour);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        if (g_wrapperOrigW)
-            return g_wrapperOrigW(self, sprite, text, count, rect, format, colour);
+        if (g_wrapperOrigW) return g_wrapperOrigW(self, sprite, text, count, rect, format, colour);
         return 0;
     }
 }
@@ -3410,7 +3498,8 @@ void RetryHookWrapperVtable()
     if (g_wrapperHooked || !g_sampBase || !g_cfg.clientText || !g_cfg.clientTextWrapper) return;
 
     BYTE* base = (BYTE*)g_sampBase;
-    BYTE* text = nullptr; DWORD textSize = 0;
+    BYTE* text = nullptr;
+    DWORD textSize = 0;
     if (!GetTextSection((HMODULE)g_sampBase, &text, &textSize)) return;
 
     // The vtable is found, not assumed: an eighteen slot table in .rdata whose slot 14
@@ -3420,7 +3509,8 @@ void RetryHookWrapperVtable()
     void** vt = nullptr;
     {
         static const BYTE kGuard[5] = { 0x3D, 0xA0, 0x86, 0x01, 0x00 };
-        BYTE* rdata = nullptr; DWORD rdataSize = 0;
+        BYTE* rdata = nullptr;
+        DWORD rdataSize = 0;
         if (!GetSectionByName((HMODULE)g_sampBase, ".rdata", &rdata, &rdataSize)) return;
 
         __try {
@@ -3435,9 +3525,15 @@ void RetryHookWrapperVtable()
                 BYTE* draw = (BYTE*)(uintptr_t)cand[14];
                 bool guarded = false;
                 for (int i = 0; i + 5 < 0x200; i++) {
-                    if (::memcmp(draw + i, kGuard, sizeof(kGuard)) == 0) { guarded = true; break; }
+                    if (::memcmp(draw + i, kGuard, sizeof(kGuard)) == 0) {
+                        guarded = true;
+                        break;
+                    }
                 }
-                if (guarded) { vt = (void**)cand; break; }
+                if (guarded) {
+                    vt = (void**)cand;
+                    break;
+                }
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             vt = nullptr;
@@ -3511,8 +3607,8 @@ void RetryHookFontVtable()
         if (!fn) continue;
 
         ID3DXFont* probe = nullptr;
-        HRESULT hr = fn(dev, 8, 0, 0, 1, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                        ANTIALIASED_QUALITY, DEFAULT_PITCH, "Arial", &probe);
+        HRESULT hr = fn(dev, 8, 0, 0, 1, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH,
+                        "Arial", &probe);
         if (FAILED(hr) || !probe) continue;
 
         const bool wasHooked = g_fontVtHooked;
@@ -3530,27 +3626,22 @@ void RetryHookFontVtable()
             FontDrawTextAFn call = (FontDrawTextAFn)(*(void***)probe)[14];
             if (call) call(probe, nullptr, "x", 1, &rc, 0, 0xFFFFFFFFu);
             const LONG after = g_fontPassed + g_fontDropped + g_fontTaken;
-            LogW(L"font hook self-test via %S: %s", dll,
-                 after > before ? L"the detour runs" : L"NOT called");
+            LogW(L"font hook self-test via %S: %s", dll, after > before ? L"the detour runs" : L"NOT called");
         }
 
-        typedef ULONG(STDMETHODCALLTYPE* ReleaseFn)(ID3DXFont*);
+        typedef ULONG(STDMETHODCALLTYPE * ReleaseFn)(ID3DXFont*);
         ReleaseFn rel = (ReleaseFn)(*(void***)probe)[2];
         if (rel) rel(probe);
     }
     if (!patched) return;
-
 }
 
-
 // ---------------------------------------------------------------------------
-static void TakeOverClientText(int which, void* self, void* sprite, const char* text,
-                               long l, long t, long r, long b, DWORD colour, long format,
-                               int forcePx, const wchar_t* wideText);
+static void TakeOverClientText(int which, void* self, void* sprite, const char* text, long l, long t, long r, long b,
+                               DWORD colour, long format, int forcePx, const wchar_t* wideText);
 
-static int FontTextCommon(bool wide, ID3DXFont* self, ID3DXSprite* sprite, const void* raw,
-                          INT count, RECT* rect, DWORD format, D3DCOLOR colour,
-                          const BYTE* retAddr)
+static int FontTextCommon(bool wide, ID3DXFont* self, ID3DXSprite* sprite, const void* raw, INT count, RECT* rect,
+                          DWORD format, D3DCOLOR colour, const BYTE* retAddr)
 {
     FontDrawTextAFn origA = g_fontOrigA;
     FontDrawTextWFn origW = g_fontOrigW;
@@ -3569,14 +3660,14 @@ static int FontTextCommon(bool wide, ID3DXFont* self, ID3DXSprite* sprite, const
     int glyphs = 0;
     if (raw) {
         if (wide) glyphs = (int)wcslen((const wchar_t*)raw);
-        else      glyphs = (int)::strnlen((const char*)raw, 64);
+        else
+            glyphs = (int)::strnlen((const char*)raw, 64);
     }
 
     // Measured: the chat's lines come from +0x6722A, its timestamp shadow from +0x66FA7
     // and the death window's name from +0x69F2E.
     const DWORD callerRva = retAddr ? CallerRva(retAddr) : 0xFFFFFFFFu;
-    const bool chatCall  = g_chatRenderHooked ? InChatRender()
-                                              : InWindow(g_chatWindow, callerRva);
+    const bool chatCall = g_chatRenderHooked ? InChatRender() : InWindow(g_chatWindow, callerRva);
     const bool deathCall = InWindow(g_deathWindow, callerRva);
 
     // CDeathWindow::DrawText paints four black copies of a name and then the body, and
@@ -3584,9 +3675,9 @@ static int FontTextCommon(bool wide, ID3DXFont* self, ID3DXSprite* sprite, const
     // calls are counted: the fifth is the body. The body can be black too (a victim's name
     // can be), so the counter, not the colour, is what tells it from an outline pass.
     static const void* s_deathFont = nullptr;
-    static char        s_deathText[64] = { 0 };
-    static int         s_deathCount = 0;
-    int deathPass = 0;                                     // 1..4 outline, 5 body
+    static char s_deathText[64] = { 0 };
+    static int s_deathCount = 0;
+    int deathPass = 0;   // 1..4 outline, 5 body
     if (deathCall && rect && glyphs > 1 && !measure) {
         char head[64] = { 0 };
         if (!wide && raw) {
@@ -3612,7 +3703,7 @@ static int FontTextCommon(bool wide, ID3DXFont* self, ID3DXSprite* sprite, const
     // black glyph (a filled rounded square) drawn twice before the white weapon icon, and
     // treating that as a shadow pass removed the plate and left the icons floating on the
     // ground. The names in the same window are always longer than one character.
-    const bool drawable  = !measure && sprite && (glyphs > 1 || (glyphs == 1 && !deathCall));
+    const bool drawable = !measure && sprite && (glyphs > 1 || (glyphs == 1 && !deathCall));
     // Only when this mod is the one drawing the line: with client_text = off the client
     // keeps its own glyphs, and dropping its passes then left the chat shadowless with
     // nothing of ours to take their place.
@@ -3631,7 +3722,10 @@ static int FontTextCommon(bool wide, ID3DXFont* self, ID3DXSprite* sprite, const
         // The record is written even when the pass itself is drawn, so a body whose site is
         // not learned yet still knows its line had a shadow.
         int n = 0;
-        while (n < (int)sizeof(g_lastShadowText) - 1 && cs[n]) { g_lastShadowText[n] = cs[n]; n++; }
+        while (n < (int)sizeof(g_lastShadowText) - 1 && cs[n]) {
+            g_lastShadowText[n] = cs[n];
+            n++;
+        }
         g_lastShadowText[n] = 0;
         g_lastShadowTick = ::GetTickCount();
         g_lastShadowSeq = callSeq;
@@ -3648,8 +3742,7 @@ static int FontTextCommon(bool wide, ID3DXFont* self, ID3DXSprite* sprite, const
     // and is never taken over, so it still lands where the client put it.
     if (dropPasses && drawable && deathCall && deathPass >= 1 && deathPass <= 4 && blackPass) {
         ::InterlockedIncrement(&g_fontDropped);
-        LogFontPass(L"drop", retAddr, self, (!wide && raw) ? (const char*)raw : "", glyphs,
-                    rect, format, colour);
+        LogFontPass(L"drop", retAddr, self, (!wide && raw) ? (const char*)raw : "", glyphs, rect, format, colour);
         return 0;
     }
 
@@ -3659,85 +3752,79 @@ static int FontTextCommon(bool wide, ID3DXFont* self, ID3DXSprite* sprite, const
     // from the last moment is the body of a shadowed line, and this mod draws it with its
     // own outline once those passes have been learned and dropped. That is what makes a
     // 0.3.7 client look like the 0.3.DL one here without a table entry for it.
-    const bool shadowedBody = !deathCall && !blackPass && raw && !wide && rect &&
-                              g_cfg.clientTextDropShadows && g_cfg.clientText == 2 &&
-                              ShadowPassRecent(self, (const char*)raw);
-    if (((deathCall && deathPass == 5) || shadowedBody) && drawable && rect &&
-        g_cfg.clientText == 2) {
+    const bool shadowedBody = !deathCall && !blackPass && raw && !wide && rect && g_cfg.clientTextDropShadows &&
+                              g_cfg.clientText == 2 && ShadowPassRecent(self, (const char*)raw);
+    if (((deathCall && deathPass == 5) || shadowedBody) && drawable && rect && g_cfg.clientText == 2) {
         // A body found by the pairing also teaches the addresses: the passes it follows
         // are shadow sites from now on, so the next frame drops them without waiting.
         if (shadowedBody) ConfirmShadowPasses((const char*)raw);
         int px = 0;
         D3DXFONT_DESCA desc = {};
         FontGetDescAFn getDesc = (FontGetDescAFn)(*(void***)self)[4];
-        if (getDesc && SUCCEEDED(getDesc(self, &desc)) && desc.Height >= 6 && desc.Height <= 96)
-            px = desc.Height;
+        if (getDesc && SUCCEEDED(getDesc(self, &desc)) && desc.Height >= 6 && desc.Height <= 96) px = desc.Height;
 
         if (px > 0) {
-            const int n = (count < 0) ? (wide ? (int)wcslen((const wchar_t*)raw)
-                                              : SafeStrLen((const char*)raw, 8192))
-                                      : count;
+            const int n =
+                (count < 0) ? (wide ? (int)wcslen((const wchar_t*)raw) : SafeStrLen((const char*)raw, 8192)) : count;
             if (n > 0) {
-                std::wstring w = wide ? std::wstring((const wchar_t*)raw, (size_t)n)
-                                      : ToWide((const char*)raw, n);
+                std::wstring w = wide ? std::wstring((const wchar_t*)raw, (size_t)n) : ToWide((const char*)raw, n);
                 if (!w.empty()) {
                     g_fontIdOverride = -1;
                     g_hscaleOverride = -1.0f;
                     // The four passes that made the outline are gone when they were dropped
                     // here, so the body has to bring its own.
                     g_shadowCopies = dropPasses ? 4 : 0;
-                    { const wchar_t* prevSrc = g_drawSource; g_drawSource = L"panel";
-                    TakeOverClientText(0, (void*)nullptr, nullptr, nullptr, rect->left, rect->top,
-                                       rect->right, rect->bottom, colour, (long)format, px,
-                                       w.c_str());
-                    g_drawSource = prevSrc; }
+                    {
+                        const wchar_t* prevSrc = g_drawSource;
+                        g_drawSource = L"panel";
+                        TakeOverClientText(0, (void*)nullptr, nullptr, nullptr, rect->left, rect->top, rect->right,
+                                           rect->bottom, colour, (long)format, px, w.c_str());
+                        g_drawSource = prevSrc;
+                    }
                     g_shadowCopies = -1;
                     ::InterlockedIncrement(&g_fontTaken);
-                    LogFontPass(L"take", retAddr, self, (!wide && raw) ? (const char*)raw : "",
-                                glyphs, rect, format, colour);
+                    LogFontPass(L"take", retAddr, self, (!wide && raw) ? (const char*)raw : "", glyphs, rect, format,
+                                colour);
                     return px;
                 }
             }
         }
     }
 
-    LogFontPass(L"pass", retAddr, self, (!wide && raw) ? (const char*)raw : "", glyphs, rect,
-                format, colour);
+    LogFontPass(L"pass", retAddr, self, (!wide && raw) ? (const char*)raw : "", glyphs, rect, format, colour);
     ::InterlockedIncrement(&g_fontPassed);
     return wide ? origW(self, sprite, (const wchar_t*)raw, count, rect, format, colour)
                 : origA(self, sprite, (const char*)raw, count, rect, format, colour);
 }
 
-static INT STDMETHODCALLTYPE FontDrawTextADetour(ID3DXFont* self, ID3DXSprite* sprite,
-                                                 const char* text, INT count, RECT* rect,
-                                                 DWORD format, D3DCOLOR colour)
+static INT STDMETHODCALLTYPE FontDrawTextADetour(ID3DXFont* self, ID3DXSprite* sprite, const char* text, INT count,
+                                                 RECT* rect, DWORD format, D3DCOLOR colour)
 {
     return FontTextCommon(false, self, sprite, (const void*)text, count, rect, format, colour,
                           (const BYTE*)_ReturnAddress());
 }
 
-static INT STDMETHODCALLTYPE FontDrawTextWDetour(ID3DXFont* self, ID3DXSprite* sprite,
-                                                 const wchar_t* text, INT count, RECT* rect,
-                                                 DWORD format, D3DCOLOR colour)
+static INT STDMETHODCALLTYPE FontDrawTextWDetour(ID3DXFont* self, ID3DXSprite* sprite, const wchar_t* text, INT count,
+                                                 RECT* rect, DWORD format, D3DCOLOR colour)
 {
     return FontTextCommon(true, self, sprite, (const void*)text, count, rect, format, colour,
                           (const BYTE*)_ReturnAddress());
 }
 
-
-
-
 // Text drawn through a sprite may be positioned and scaled by that sprite's transform -
 // the 3D labels are: their rect is computed in screen space but the sprite carries the
 // projection scale. Without it the line lands at the wrong size and place.
-struct SpriteXform { bool valid; float sx, sy, tx, ty; };
+struct SpriteXform {
+    bool valid;
+    float sx, sy, tx, ty;
+};
 
 static SpriteXform GetSpriteXform(void* sprite)
 {
     SpriteXform out = { false, 1.0f, 1.0f, 0.0f, 0.0f };
     if (!sprite) return out;
 
-    typedef HRESULT(STDMETHODCALLTYPE* GetTransformFn)(void*, float*);
+    typedef HRESULT(STDMETHODCALLTYPE * GetTransformFn)(void*, float*);
     GetTransformFn fn = (GetTransformFn)(*(void***)sprite)[4];   // ID3DXSprite::GetTransform
     if (!fn) return out;
 
@@ -3750,23 +3837,22 @@ static SpriteXform GetSpriteXform(void* sprite)
 
     // Only a plain scale/translate is understood; anything else is left alone.
     if (!(m[0] > 0.02f && m[0] < 64.0f) || !(m[5] > 0.02f && m[5] < 64.0f)) return out;
-    if (!(m[12] > -20000.0f && m[12] < 20000.0f) || !(m[13] > -20000.0f && m[13] < 20000.0f))
-        return out;
+    if (!(m[12] > -20000.0f && m[12] < 20000.0f) || !(m[13] > -20000.0f && m[13] < 20000.0f)) return out;
 
     out.valid = true;
-    out.sx = m[0]; out.sy = m[5]; out.tx = m[12]; out.ty = m[13];
+    out.sx = m[0];
+    out.sy = m[5];
+    out.tx = m[12];
+    out.ty = m[13];
     return out;
 }
 
 // Replaces one line of the client's own UI text with this font. The client gives us
 // everything a takeover needs: the box, the DT_* format, the colour and - in its own
 // CFonts object - the font height it is about to use.
-static void TakeOverClientText(int which, void* self, void* sprite, const char* text,
-                               long l, long t, long r, long b, DWORD colour, long format,
-                               int forcePx, const wchar_t* wideText)
+static void TakeOverClientText(int which, void* self, void* sprite, const char* text, long l, long t, long r, long b,
+                               DWORD colour, long format, int forcePx, const wchar_t* wideText)
 {
-
-
     // Fully transparent: the client drew nothing, so neither may this - and drawing its
     // shadow copies while the body was invisible left a black mark on screen that no
     // body ever covered.
@@ -3785,11 +3871,11 @@ static void TakeOverClientText(int which, void* self, void* sprite, const char* 
         t += (long)xf.ty;
         b += (long)xf.ty;
     }
-    if (px < 6)   px = 6;
+    if (px < 6) px = 6;
     if (px > 200) px = 200;
 
     // px is used as given: the client sized its layout for this exact pixel height
-    if (px < 6)   px = 6;
+    if (px < 6) px = 6;
     if (px > 200) px = 200;
 
     // A one pixel box is an anchor, not a layout: the chat draws that way, centred on
@@ -3830,11 +3916,14 @@ static void TakeOverClientText(int which, void* self, void* sprite, const char* 
     // is recorded and painted when that draw has returned.
     if (g_inPanelDraw) {
         PendingText q;
-        q.text   = w;
-        q.l = l; q.t = t; q.r = r; q.b = b;
+        q.text = w;
+        q.l = l;
+        q.t = t;
+        q.r = r;
+        q.b = b;
         q.colour = colour;
         q.format = (long)format;
-        q.px     = px;
+        q.px = px;
         q.weight = (g_weightOverride > 0) ? (int)g_weightOverride : (int)g_cfg.clientTextWeight;
         q.fontId = (g_fontIdOverride >= 0) ? g_fontIdOverride : g_cfg.clientTextFont;
         q.scaleX = 1.0f;
@@ -3847,20 +3936,21 @@ static void TakeOverClientText(int which, void* self, void* sprite, const char* 
     const int lineH = (int)((float)px * g_cfg.clientTextLine + 0.5f);
 
     int align = 0;
-    if (format & 0x0001) align = 1;        // DT_CENTER
-    else if (format & 0x0002) align = 2;   // DT_RIGHT
+    if (format & 0x0001) align = 1;   // DT_CENTER
+    else if (format & 0x0002)
+        align = 2;   // DT_RIGHT
 
     int lines = 1;
-    for (size_t i = 0; i < w.size(); i++) if (w[i] == L'\n') lines++;
+    for (size_t i = 0; i < w.size(); i++)
+        if (w[i] == L'\n') lines++;
 
     // D3DX centres or bottoms a single line inside the box; DXUT buttons and the
     // list box rows ask for that, and without it their text sticks to the top.
     int yOff = 0;
-    if (format & 0x0004)      yOff = (boxH - lineH * lines) / 2;   // DT_VCENTER
-    else if (format & 0x0008) yOff = boxH - lineH * lines;         // DT_BOTTOM
+    if (format & 0x0004) yOff = (boxH - lineH * lines) / 2;   // DT_VCENTER
+    else if (format & 0x0008)
+        yOff = boxH - lineH * lines;   // DT_BOTTOM
     if (yOff < 0) yOff = 0;
-
-
 
     static int s_group = 0;
     std::vector<DrawItem> items;
@@ -3877,8 +3967,8 @@ static void TakeOverClientText(int which, void* self, void* sprite, const char* 
         for (size_t i = 0; i < one.size(); i++) {
             if (one[i] == L'\t') {
                 for (int k = 0; k < g_cfg.clientTextTab; k++) expanded.push_back(L' ');
-            }
-            else expanded.push_back(one[i]);
+            } else
+                expanded.push_back(one[i]);
         }
         if (expanded.empty()) continue;
 
@@ -3888,7 +3978,7 @@ static void TakeOverClientText(int which, void* self, void* sprite, const char* 
             if (runs[ri].text.empty()) continue;
             DrawItem it;
             it.forceOpaque = true;   // the client's own UI text is drawn with color | 0xff000000
-            it.text        = runs[ri].text;
+            it.text = runs[ri].text;
             // The client draws "[hh:mm:ss]" and then the message as a second call, positioning the
             // message with Arial's advance for the prefix. Our face is narrower than Arial, so the
             // prefix ends short of that position and a gap opens between the two - which is why the
@@ -3897,39 +3987,38 @@ static void TakeOverClientText(int which, void* self, void* sprite, const char* 
             // ("Connected toopen.mp"). Only a timestamp-shaped prefix gets joined.
             // The chat keeps the client's x per piece and shifts it by the accumulated difference
             // between this mod's advances and the client's; anything else uses its x as given.
-            it.x           = ChatPiece()
-                                 ? ChatOffsetX(t + (long)(line * lineH), (float)l, runs[ri].text, px,
-                                               g_cfg.clientTextChatFont)
-                                 : (float)l;
+            it.x = ChatPiece()
+                       ? ChatOffsetX(t + (long)(line * lineH), (float)l, runs[ri].text, px, g_cfg.clientTextChatFont)
+                       : (float)l;
             // The cell this renderer produces carries more space below the ink than the
             // client's does, so a line centred by its cell sits low. Lift the ink a little.
             const int inkLift = (px + 6) / 12;
-            it.y          = (float)(t + yOff - inkLift) + (float)(line * lineH);
-            it.px          = px;
-            it.fontId      = (g_fontIdOverride >= 0) ? g_fontIdOverride : g_cfg.clientTextFont;
-            it.color       = runs[ri].color;
+            it.y = (float)(t + yOff - inkLift) + (float)(line * lineH);
+            it.px = px;
+            it.fontId = (g_fontIdOverride >= 0) ? g_fontIdOverride : g_cfg.clientTextFont;
+            it.color = runs[ri].color;
             // How many copies of the line the shadow has. The chat, the death window and
             // every CFonts caller answer this through g_shadowCopies, because the client
             // told them; what is left is the dialog text and the DXUT captions, and the
             // client paints those with no shadow at all - "auto" therefore means none, and
             // only an explicit client_text_outline = on gives them one.
-            const int copies = (g_shadowCopies >= 0)
-                                   ? g_shadowCopies
-                                   : ((g_cfg.clientTextOutline == 1 && px >= 18) ? 4 : 0);
-            it.outlineSize  = 0;
+            const int copies =
+                (g_shadowCopies >= 0) ? g_shadowCopies : ((g_cfg.clientTextOutline == 1 && px >= 18) ? 4 : 0);
+            it.outlineSize = 0;
             it.shadowCopies = copies;
-            it.color2       = ((DWORD)g_cfg.clientTextShadowAlpha << 24);
-            it.shadowSize   = 0;
+            it.color2 = ((DWORD)g_cfg.clientTextShadowAlpha << 24);
+            it.shadowSize = 0;
             // The copies are the shadow. DrawOneItem's [font] fallback would add one more at
             // (1,1) on top, which the client's four-copy cross does not have, so it is
             // switched off for every line this mod draws itself.
-            it.shadowColor  = 0u;
-            it.group       = group;
-            it.scaleX      = (g_hscaleOverride > 0.0f) ? g_hscaleOverride
-                                                       : 1.0f;
-            it.weight      = (g_weightOverride > 0) ? (int)g_weightOverride
-                                                     : g_cfg.clientTextWeight;
-            if (ri == 0) { it.align = align; it.boxW = boxW; }
+            it.shadowColor = 0u;
+            it.group = group;
+            it.scaleX = (g_hscaleOverride > 0.0f) ? g_hscaleOverride : 1.0f;
+            it.weight = (g_weightOverride > 0) ? (int)g_weightOverride : g_cfg.clientTextWeight;
+            if (ri == 0) {
+                it.align = align;
+                it.boxW = boxW;
+            }
             items.push_back(it);
         }
     }
@@ -3941,9 +4030,8 @@ static void TakeOverClientText(int which, void* self, void* sprite, const char* 
     g_ctLogged++;
 }
 
-static void __fastcall ClientTextDetour0(void* self, void* unused, void* sprite,
-                                         const char* text, long l, long t, long r, long b,
-                                         DWORD color, int shadow)
+static void __fastcall ClientTextDetour0(void* self, void* unused, void* sprite, const char* text, long l, long t,
+                                         long r, long b, DWORD color, int shadow)
 {
     const DWORD caller = (DWORD)::_ReturnAddress();
     if (g_cfg.clientText >= 1) LogClientText(0, self, text, l, t, r, b, color, 0x120, caller);
@@ -3955,17 +4043,13 @@ static void __fastcall ClientTextDetour0(void* self, void* unused, void* sprite,
         g_shadowCopies = shadow ? 4 : 0;
         TakeOverClientText(0, self, sprite, text, l, t, r, b, color, 0x120, 0, nullptr);
         g_shadowCopies = prev;
-        return;                           // the client's own glyphs are not drawn
+        return;   // the client's own glyphs are not drawn
     }
-    if (g_ctTramp[0]) {
-        ((CFontsDrawTextFn)g_ctTramp[0])(self, nullptr, sprite, text, l, t, r, b,
-                                         color, shadow);
-    }
+    if (g_ctTramp[0]) { ((CFontsDrawTextFn)g_ctTramp[0])(self, nullptr, sprite, text, l, t, r, b, color, shadow); }
 }
 
-static void __fastcall ClientTextDetour1(void* self, void* unused, void* sprite,
-                                         const char* text, long l, long t, long r, long b,
-                                         int format, DWORD color, int shadow)
+static void __fastcall ClientTextDetour1(void* self, void* unused, void* sprite, const char* text, long l, long t,
+                                         long r, long b, int format, DWORD color, int shadow)
 {
     const DWORD caller = (DWORD)::_ReturnAddress();
     if (g_cfg.clientText >= 1) LogClientText(1, self, text, l, t, r, b, color, format, caller);
@@ -3977,11 +4061,9 @@ static void __fastcall ClientTextDetour1(void* self, void* unused, void* sprite,
         return;
     }
     if (g_ctTramp[1]) {
-        ((CFontsDrawLittleFn)g_ctTramp[1])(self, nullptr, sprite, text, l, t, r, b,
-                                           format, color, shadow);
+        ((CFontsDrawLittleFn)g_ctTramp[1])(self, nullptr, sprite, text, l, t, r, b, format, color, shadow);
     }
 }
-
 
 void UnhookAll()
 {
@@ -4014,9 +4096,8 @@ void UnhookAll()
     if (g_psHooked && g_psTarget) {
         FreezeThreads();
         WriteMemory(g_psTarget, g_psOrigBytes, 8);
-    UnhookClientText();
+        UnhookClientText();
         UnfreezeThreads();
         g_psHooked = false;
     }
 }
-

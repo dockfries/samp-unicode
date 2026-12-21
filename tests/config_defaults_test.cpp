@@ -19,13 +19,17 @@
 #include <string>
 #include <vector>
 
-namespace {
+namespace
+{
 
 int g_failures = 0;
 
 void Check(bool ok, const std::string& what, const std::string& detail = "")
 {
-    if (ok) { std::printf("    ok    %s\n", what.c_str()); return; }
+    if (ok) {
+        std::printf("    ok    %s\n", what.c_str());
+        return;
+    }
     ++g_failures;
     std::printf("    FAIL  %s %s\n", what.c_str(), detail.c_str());
 }
@@ -75,8 +79,10 @@ std::string TemplateText(const std::string& src)
             if (src[i] == '\\' && i + 1 < src.size()) {
                 const char esc = src[i + 1];
                 if (esc == 'r' || esc == 'n') piece += '\n';
-                else if (esc == 't') piece += '\t';
-                else piece += esc;
+                else if (esc == 't')
+                    piece += '\t';
+                else
+                    piece += esc;
                 i += 2;
                 continue;
             }
@@ -171,7 +177,7 @@ std::string Value(const std::map<std::string, std::string>& m, const char* key)
     return it == m.end() ? std::string() : it->second;
 }
 
-} // namespace
+}   // namespace
 
 int main()
 {
@@ -193,12 +199,12 @@ int main()
     int differ = 0;
     for (std::map<std::string, std::string>::const_iterator it = tmpl.begin(); it != tmpl.end(); ++it) {
         const std::map<std::string, std::string>::const_iterator d = defaults.find(it->first);
-        if (d == defaults.end()) continue;                       // reported below
+        if (d == defaults.end()) continue;   // reported below
         // font0..font3 are read through a loop over the four slots.
         if (!Same(d->second, it->second)) {
             ++differ;
-            std::printf("    -> %s: default '%s' != template '%s'\n",
-                        it->first.c_str(), d->second.c_str(), it->second.c_str());
+            std::printf("    -> %s: default '%s' != template '%s'\n", it->first.c_str(), d->second.c_str(),
+                        it->second.c_str());
         }
     }
     Check(differ == 0, "all keys agree", differ ? "(see above)" : "");
@@ -208,8 +214,8 @@ int main()
     for (std::map<std::string, std::string>::const_iterator it = tmpl.begin(); it != tmpl.end(); ++it) {
         if (defaults.count(it->first)) continue;
         // font0..font3 are read through a loop over the four slots, so they have no literal default.
-        if (it->first.size() == 10 && it->first.compare(0, 5, "font.") == 0 &&
-            it->first.compare(5, 4, "font") == 0 && std::isdigit((unsigned char)it->first[9]))
+        if (it->first.size() == 10 && it->first.compare(0, 5, "font.") == 0 && it->first.compare(5, 4, "font") == 0 &&
+            std::isdigit((unsigned char)it->first[9]))
             continue;
         unread.push_back(it->first);
     }
@@ -223,7 +229,7 @@ int main()
     Check(Trim(Value(defaults, "paths.client_text_shadow_alpha")) == "255", "shadow_alpha defaults to 255");
     Check(Lower(Value(defaults, "font.antialias")) == "on", "antialias defaults to on");
 
-    std::printf("\n%s (%d failure%s)\n", g_failures ? "FAILED" : "ALL CHECKS PASSED",
-                g_failures, g_failures == 1 ? "" : "s");
+    std::printf("\n%s (%d failure%s)\n", g_failures ? "FAILED" : "ALL CHECKS PASSED", g_failures,
+                g_failures == 1 ? "" : "s");
     return g_failures ? 1 : 0;
 }
