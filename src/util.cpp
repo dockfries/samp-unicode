@@ -248,7 +248,7 @@ static D3DCOLOR LightenStep(D3DCOLOR c)
     return (c & 0xFF000000u) | (step((c >> 16) & 0xFFu) << 16) | (step((c >> 8) & 0xFFu) << 8) | step(c & 0xFFu);
 }
 
-std::vector<TextRun> ParseColorRuns(const std::wstring& s, D3DCOLOR base, bool allowBrace)
+std::vector<TextRun> ParseColorRuns(const std::wstring& s, D3DCOLOR base, bool allowBrace, bool allowBraceAlpha)
 {
     std::vector<TextRun> out;
     D3DCOLOR cur = base;
@@ -366,7 +366,9 @@ std::vector<TextRun> ParseColorRuns(const std::wstring& s, D3DCOLOR base, bool a
             size_t rb = s.find(L'}', i + 1);
             if (rb != std::wstring::npos) {
                 size_t n = rb - i - 1;
-                bool ok = (n == 6 || n == 8);
+                // Six digits are the client's own embedded syntax. Eight are our optional
+                // {RRGGBBAA} extension and stay literal unless explicitly enabled.
+                bool ok = (n == 6 || (n == 8 && allowBraceAlpha));
                 for (size_t k = i + 1; ok && k < rb; k++)
                     if (!IsHexDigit(s[k])) ok = false;
                 if (ok) {

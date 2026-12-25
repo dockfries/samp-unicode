@@ -123,7 +123,7 @@ struct Config {
 
     // [textdraw]
     DWORD fontMask = 0x0Fu;        // fonts = 0, 1, 2, 3
-    bool braceColors = false;      // parse {RRGGBB} / {RRGGBBAA}; the client does not
+    bool braceColors = false;      // parse {RRGGBB}; the client does not (on also allows RRGGBBAA)
     bool scoreboardUnder = true;   // scoreboard_layer = under | hide
 
     // [overlay]
@@ -147,6 +147,7 @@ struct Config {
     bool clientTextWrapperWide = true;    // client_text_wrapper_wide: the DrawTextW entry point, i.e.
                                           // dialog titles, buttons and the input boxes
     bool clientTextBraces = true;         // client_text_braces = on ({RRGGBB} in chat and dialogs)
+    bool clientTextBraceAlpha = false;    // client_text_brace_alpha = off (our {RRGGBBAA} extension)
     int clientTextTab = 4;                // client_text_tab = 4 (spaces per tab)
     float clientTextLine = 1.05f;         // client_text_line = 1.05 (line spacing, in font heights)
     int clientTextOutline = -1;           // client_text_outline = auto (-1) | on | off
@@ -274,8 +275,8 @@ struct TextRun {
     std::wstring text;
     D3DCOLOR color;
 };
-std::vector<TextRun> ParseColorRuns(const std::wstring& s, D3DCOLOR base,
-                                    bool allowBrace = false);   // {RRGGBB} only when allowBrace
+std::vector<TextRun> ParseColorRuns(const std::wstring& s, D3DCOLOR base, bool allowBrace = false,
+                                    bool allowBraceAlpha = false);   // {RRGGBB}; RRGGBBAA is our opt-in extension
 
 // Inline client symbols. ~u~ ~d~ ~<~ ~>~ are not glyphs: the client draws them
 // from its own ButtonSprite textures (MODELS\PCBTNS.TXD). ParseColorRuns leaves

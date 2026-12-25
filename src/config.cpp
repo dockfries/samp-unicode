@@ -378,6 +378,9 @@ static const wchar_t* kTemplate =
     L"client_text_ascii = ours\r\n"
     L"; Parse {RRGGBB} in chat and dialogs (the client's own chat syntax).\r\n"
     L"client_text_braces = on\r\n"
+    L"; Also accept our eight-digit {RRGGBBAA} extension (alpha in the last byte).\r\n"
+    L"; Off = only the stock six-digit {RRGGBB}; eight-digit tags are drawn literally.\r\n"
+    L"client_text_brace_alpha = off\r\n"
     L"; Spaces a tab expands to in the dialog styles that do not lay cells out.\r\n"
     L"client_text_tab = 4\r\n"
     L"; Line spacing multiplier for multi-line client text.\r\n"
@@ -724,6 +727,7 @@ void LoadConfig()
         if (g_cfg.clientTextShadowAlpha > 255) g_cfg.clientTextShadowAlpha = 255;
 
         g_cfg.clientTextBraces = ParseBool(IniGetStr(L"paths.client_text_braces", L"on"), true);
+        g_cfg.clientTextBraceAlpha = ParseBool(IniGetStr(L"paths.client_text_brace_alpha", L"off"), false);
 
         g_cfg.clientTextTab = IniGetInt(L"paths.client_text_tab", 4);
         if (g_cfg.clientTextTab < 1) g_cfg.clientTextTab = 1;
@@ -866,12 +870,12 @@ void LoadConfig()
          L"glyphs=%dx",
          g_cfg.file.c_str(), g_cfg.family.c_str(), g_cfg.sizeDivisor, g_cfg.baselineOffset, (int)g_cfg.shadow,
          g_cfg.shadowOffsetX, g_cfg.shadowOffsetY, (int)g_cfg.respectLetterWidth, GlyphRasterFactor());
-    LogW(L"paths: client_text=%s, font=%d, chat_font=%d, braces=%d, tab=%d, line=%.2f, outline=%d",
+    LogW(L"paths: client_text=%s, font=%d, chat_font=%d, braces=%d, brace_alpha=%d, tab=%d, line=%.2f, outline=%d",
          g_cfg.clientText == 2   ? L"draw"
          : g_cfg.clientText == 1 ? L"log"
                                  : L"off",
-         g_cfg.clientTextFont, g_cfg.clientTextChatFont, (int)g_cfg.clientTextBraces, g_cfg.clientTextTab,
-         g_cfg.clientTextLine, g_cfg.clientTextOutline);
+         g_cfg.clientTextFont, g_cfg.clientTextChatFont, (int)g_cfg.clientTextBraces, (int)g_cfg.clientTextBraceAlpha,
+         g_cfg.clientTextTab, g_cfg.clientTextLine, g_cfg.clientTextOutline);
     LogW(L"charset: %s = %u (%s), utf8_first=%d, detect=%d, redraw_ascii=%d", g_cfg.codePage ? L"forced" : L"auto", eff,
          CodePageName(eff).c_str(), (int)g_cfg.utf8First, (int)g_cfg.detect, (int)g_cfg.redrawAscii);
     // A std::wstring, not a fixed buffer: ParseIdList accepts mask 0..31 and the

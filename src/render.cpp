@@ -765,7 +765,7 @@ static void BuildGameTextLayer(std::vector<DrawItem>& gts, RECT& gtRect, bool& g
         // colour is the style's own colour, not white, and ~h~ lightens that.
         // Codes the client does not know are dropped there (see ParseColorRuns
         // for ~]~, which the GameText reference documents but the client ignores).
-        std::vector<TextRun> runs = ParseColorRuns(gt.text, st.color, g_cfg.braceColors);
+        std::vector<TextRun> runs = ParseColorRuns(gt.text, st.color, g_cfg.braceColors, g_cfg.braceColors);
 
         struct GtLine {
             std::vector<TextRun> runs;

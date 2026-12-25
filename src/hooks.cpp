@@ -387,7 +387,9 @@ static void __fastcall TextDrawDetour(void* self, void* unused)
         bool center = *(BYTE*)(obj + samp::kOffFlagCenter) != 0;
         bool right = *(BYTE*)(obj + samp::kOffFlagRight) != 0;
 
-        std::vector<TextRun> runs = ParseColorRuns(w, c1, g_cfg.braceColors);
+        // brace_colors is already an extension for TextDraw/GameText; enabling it keeps the
+        // eight-digit RRGGBBAA form as part of that opt-in.
+        std::vector<TextRun> runs = ParseColorRuns(w, c1, g_cfg.braceColors, g_cfg.braceColors);
 
         // ~n~ and literal newlines become separate lines; colours stay per run.
         struct Line {
@@ -2061,7 +2063,7 @@ static void __cdecl PrintStringDetour(float x, float y, const char* text)
 
     D3DCOLOR base =
         g_cfg.menuColor ? (0xFF000000u | g_cfg.menuColor) : (0xFF000000u | ((DWORD)r << 16) | ((DWORD)g << 8) | b);
-    std::vector<TextRun> runs = ParseColorRuns(w, base, g_cfg.braceColors);
+    std::vector<TextRun> runs = ParseColorRuns(w, base, g_cfg.braceColors, g_cfg.braceColors);
 
     struct Seg {
         std::wstring text;
@@ -3973,7 +3975,8 @@ static void TakeOverClientText(int which, void* self, void* sprite, const char* 
         if (expanded.empty()) continue;
 
         const int group = ++s_group;
-        std::vector<TextRun> runs = ParseColorRuns(expanded, colour, g_cfg.clientTextBraces);
+        std::vector<TextRun> runs =
+            ParseColorRuns(expanded, colour, g_cfg.clientTextBraces, g_cfg.clientTextBraceAlpha);
         for (size_t ri = 0; ri < runs.size(); ri++) {
             if (runs[ri].text.empty()) continue;
             DrawItem it;

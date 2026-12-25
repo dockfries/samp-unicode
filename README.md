@@ -123,6 +123,7 @@ client_text_wrapper = on
 client_text_wrapper_wide = on
 client_text_ascii = ours
 client_text_braces = on
+client_text_brace_alpha = off
 client_text_tab = 4
 client_text_line = 1.05
 client_text_outline = auto
@@ -565,6 +566,9 @@ this mod sees it, so a long string arrives already replaced - nothing to reprodu
 **Chat, dialogs and 3D labels** are not touched by this mod, but for reference they
 use the client's embedding syntax `{RRGGBB}` — six hex digits, **no alpha**, no
 `0x` prefix.
+The eight-digit `{RRGGBBAA}` form is this mod's extension and is **off by default**:
+it is parsed only when `[paths] client_text_brace_alpha = on`; otherwise it is drawn
+literally, like the stock client.
 
 `{...}` is **not** part of the client's TextDraw or GameText syntax: open.mp says
 plainly that colour embedding "does not work in textdraws", so the stock client

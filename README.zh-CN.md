@@ -109,6 +109,7 @@ client_text_wrapper = on
 client_text_wrapper_wide = on
 client_text_ascii = ours
 client_text_braces = on
+client_text_brace_alpha = off
 client_text_tab = 4
 client_text_line = 1.05
 client_text_outline = auto
@@ -377,6 +378,8 @@ mod 靠**字节签名**识别构建，不读版本号、也不依赖硬编码地
 
 **聊天、对话框、3D 标签**不在本 mod 范围内，但顺带一提：它们用客户端的嵌入语法
 `{RRGGBB}`——六位十六进制、**没有 alpha**、没有 `0x` 前缀。
+八位 `{RRGGBBAA}` 是本 mod 的扩展，**默认关闭**：只有把
+`[paths] client_text_brace_alpha = on` 打开后才解析，否则和原版一样按字面显示。
 
 `{...}` **不属于**客户端的 TextDraw / GameText 语法：open.mp 原文写得很明确——
 颜色嵌入“does not work in textdraws”（在文本绘图里无效），所以原版客户端会把大括号

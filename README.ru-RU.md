@@ -117,6 +117,7 @@ client_text_wrapper = on
 client_text_wrapper_wide = on
 client_text_ascii = ours
 client_text_braces = on
+client_text_brace_alpha = off
 client_text_tab = 4
 client_text_line = 1.05
 client_text_outline = auto
