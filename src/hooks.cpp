@@ -3977,7 +3977,6 @@ static void TakeOverClientText(int which, void* self, void* sprite, const char* 
         for (size_t ri = 0; ri < runs.size(); ri++) {
             if (runs[ri].text.empty()) continue;
             DrawItem it;
-            it.forceOpaque = true;   // the client's own UI text is drawn with color | 0xff000000
             it.text = runs[ri].text;
             // The client draws "[hh:mm:ss]" and then the message as a second call, positioning the
             // message with Arial's advance for the prefix. Our face is narrower than Arial, so the

@@ -228,9 +228,8 @@ struct DrawItem {
     // client's own, so they are stretched by the screen, and the [font] shadow fallback must
     // not apply to them: the client draws a shadow only when the server asked for one.
     bool isTextDraw = false;
-    int shadowCopies = 0;       // client text: glyph copies the client itself would draw
-                                // (4 in a cross, 8 on a screen wider than 1280)
-    bool forceOpaque = false;   // client UI text: the client's own code ends with "| 0xff000000"
+    int shadowCopies = 0;   // client text: glyph copies the client itself would draw
+                            // (4 in a cross, 8 on a screen wider than 1280)
     bool center = false;
     bool right = false;
     float scaleX = 1.0f;   // horizontal stretch from TextDrawLetterSize

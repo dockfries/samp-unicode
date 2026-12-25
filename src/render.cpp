@@ -643,11 +643,10 @@ static void DrawOneItem(IDirect3DDevice9* dev, const DrawItem& it, bool bodyPass
             for (int i = 0; i < n; i++) quad(x + (float)off[i][0], y + (float)off[i][1], qw, (float)h, it.color2);
         }
     } else {
-        // The client's own UI text forces its body opaque: color | 0xff000000 in
-        // CChat::RenderEntry (chatwindow.cpp:624 of the decompiled source). Only that path does:
-        // a TextDraw and a GameText carry their own alpha, and it is what their fade animates, so
-        // forcing it there made every faded line start at full strength.
-        quad(x, y, qw, (float)h, it.forceOpaque ? (it.color | 0xFF000000u) : it.color);
+        // D3DXFont honours the caller's D3DCOLOR including its alpha. The chat already passes
+        // color | 0xff000000 at its call site; forcing it here as well made the ARGB fontColour of
+        // SetObjectMaterialText lose its alpha and broke other translucent client text with it.
+        quad(x, y, qw, (float)h, it.color);
     }
 
     if (!verts.empty()) {
