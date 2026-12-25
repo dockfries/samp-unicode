@@ -795,6 +795,7 @@ static volatile LONG g_weightOverride = -1;   // -1 auto, else the rasterisation
 static int g_fontIdOverride = -1;             // -1 auto, else the face for this line
 static float g_hscaleOverride = -1.0f;        // < 0 auto, else the horizontal scale
 static volatile DWORD g_wrapperRetRva = 0;    // caller of the current wrapper call   // this call came from CChat::Draw
+static DWORD g_materialTextCallRva = 0;       // return address inside CObjectMaterialText::Create
 
 static void PushPendingText(const PendingText& item)
 {
@@ -2969,6 +2970,24 @@ typedef INT(__stdcall* WrapperDrawTextAFn)(void* self, void* sprite, const char*
 static WrapperDrawTextAFn g_wrapperOrigA = nullptr;
 static bool g_wrapperHooked = false;
 
+// material_text_keep_fonts: comma-separated, case-insensitive, trimmed around each name.
+static bool MaterialFaceKept(const wchar_t* face)
+{
+    if (!face || !*face) return false;
+    const std::wstring& list = g_cfg.materialTextKeepFonts;
+    size_t start = 0;
+    while (start < list.size()) {
+        size_t end = list.find(L',', start);
+        if (end == std::wstring::npos) end = list.size();
+        size_t a = start, b = end;
+        while (a < b && (list[a] == L' ' || list[a] == L'\t')) a++;
+        while (b > a && (list[b - 1] == L' ' || list[b - 1] == L'\t')) b--;
+        if (b > a && ::wcslen(face) == b - a && ::_wcsnicmp(face, list.c_str() + a, b - a) == 0) return true;
+        start = end + 1;
+    }
+    return false;
+}
+
 static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text, int count, RECT* rect, DWORD format,
                                      D3DCOLOR colour)
 {
@@ -3008,20 +3027,36 @@ static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text,
 
     int px = 0;
     int weight = -1;
+    char sourceFace[LF_FACESIZE] = {};
     ID3DXFont* inner = *(ID3DXFont**)((BYTE*)self + 4);
     if (inner) {
         D3DXFONT_DESCA desc = {};
         FontGetDescAFn getDesc = (FontGetDescAFn)(*(void***)inner)[4];
-        if (getDesc && SUCCEEDED(getDesc(inner, &desc)) && desc.Height >= 6 && desc.Height <= 96) {
-            px = desc.Height;
-            // The client's chat font is bold. Drawing it at 400 looked washed out beside the
-            // original, so the weight is taken from the font the client is drawing with.
-            if (desc.Weight >= 100 && desc.Weight <= 900) weight = (int)desc.Weight;
+        if (getDesc && SUCCEEDED(getDesc(inner, &desc))) {
+            ::memcpy(sourceFace, desc.FaceName, sizeof(sourceFace));
+            sourceFace[LF_FACESIZE - 1] = 0;
+            if (desc.Height >= 6 && desc.Height <= 96) {
+                px = desc.Height;
+                // The client's chat font is bold. Drawing it at 400 looked washed out beside the
+                // original, so the weight is taken from the font the client is drawing with.
+                if (desc.Weight >= 100 && desc.Weight <= 900) weight = (int)desc.Weight;
+            }
         }
     }
     if (px <= 0) {
         px = (int)(rect->bottom - rect->top);
         if (px < 6 || px > 96) px = 20;
+    }
+
+    // Object material text is the one client surface whose fontface belongs to the server.
+    // The wrapper call site above identifies it; normal UI text never enters this branch.
+    int materialFontId = -1;
+    if (g_materialTextCallRva && g_wrapperRetRva == g_materialTextCallRva && sourceFace[0]) {
+        wchar_t wideFace[LF_FACESIZE] = {};
+        if (::MultiByteToWideChar(CP_ACP, 0, sourceFace, -1, wideFace, _countof(wideFace)) > 0 &&
+            (g_cfg.materialTextServerFont || MaterialFaceKept(wideFace))) {
+            materialFontId = FontFaceIdFor(wideFace);
+        }
     }
 
     const int n = (count < 0) ? SafeStrLen(text, 8192) : count;
@@ -3122,7 +3157,8 @@ static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text,
         item.format = (long)format;
         item.px = px;
         item.weight = (weight > 0) ? weight : (int)g_cfg.clientTextWeight;
-        item.fontId = chatLine ? g_cfg.clientTextChatFont : g_cfg.clientTextFont;
+        item.fontId =
+            chatLine ? g_cfg.clientTextChatFont : (materialFontId >= 0 ? materialFontId : g_cfg.clientTextFont);
         item.scaleX = 1.0f;   // never scaled: the client computed the next piece's x from its own metrics
         // Same rule as the immediate path: a copy only when this caller's shadow pass was
         // dropped for it, which an edit box never has.
@@ -3174,7 +3210,7 @@ static INT __stdcall WrapperTextBody(void* self, void* sprite, const char* text,
             LogW(L"chat line: outline=%d (%s) \"%S\"", outline, why, text);
         }
     }
-    g_fontIdOverride = chatLine ? g_cfg.clientTextChatFont : -1;
+    g_fontIdOverride = chatLine ? g_cfg.clientTextChatFont : materialFontId;
     g_hscaleOverride = -1.0f;
     const LONG prevWeight = (LONG)::InterlockedExchange(&g_weightOverride, (LONG)weight);
     {
@@ -3503,6 +3539,24 @@ void RetryHookWrapperVtable()
     BYTE* text = nullptr;
     DWORD textSize = 0;
     if (!GetTextSection((HMODULE)g_sampBase, &text, &textSize)) return;
+
+    // CObjectMaterialText::Create right after its *one* CFontWrapper::DrawTextA call:
+    //   add esi,4; mov edx,[esi]; push esi; call [edx+2Ch]   (ID3DXSprite::End)
+    // The same nine bytes occur once in every launcher build (R1..R5, 0.3.DL), and only
+    // there, which is how a server materialtext call is told apart from ordinary UI text.
+    if (!g_materialTextCallRva) {
+        static const BYTE kMaterialTextCallPattern[] = { 0x8B, 0x76, 0x04, 0x8B, 0x16, 0x56, 0xFF, 0x52, 0x2C };
+        static bool s_materialCallMissingLogged = false;
+        BYTE* call =
+            FindPattern(text, textSize, kMaterialTextCallPattern, "xxxxxxxxx", (int)sizeof(kMaterialTextCallPattern));
+        if (call) {
+            g_materialTextCallRva = (DWORD)(call - base);
+            LogW(L"material text: DrawTextA call site at +0x%X", (unsigned)g_materialTextCallRva);
+        } else if (!s_materialCallMissingLogged) {
+            s_materialCallMissingLogged = true;
+            LogW(L"material text: DrawTextA call-site signature was not found; server font rule unavailable");
+        }
+    }
 
     // The vtable is found, not assumed: an eighteen slot table in .rdata whose slot 14
     // points at the function carrying the client's own 100000 character guard

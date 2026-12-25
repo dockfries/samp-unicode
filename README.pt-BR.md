@@ -120,6 +120,8 @@ client_text_brace_alpha = off
 client_text_tab = 4
 client_text_line = 1.05
 client_text_outline = auto
+material_text_server_font = on
+material_text_keep_fonts = Webdings, Wingdings
 
 [encoding]
 charset = auto

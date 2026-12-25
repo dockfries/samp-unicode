@@ -113,6 +113,8 @@ client_text_brace_alpha = off
 client_text_tab = 4
 client_text_line = 1.05
 client_text_outline = auto
+material_text_server_font = on
+material_text_keep_fonts = Webdings, Wingdings
 
 [encoding]
 charset = auto
@@ -262,6 +264,12 @@ GTA 的固定点阵字体。TextDraw 保留游戏自己的布局、计时和可�
 `CDXUTDialog::OnRender` 是在已打开的 sprite 批次里绘制的，所以不动它的入口，而是重定向它的调用点。
 
 画进纹理的文字在 sprite 批次关闭之后才画 —— 那是纹理仍是渲染目标、批次又已关闭的唯一时刻。
+
+对象材质文字是服务端可以指定 `fontface` 的唯一客户端文字表面。默认
+`material_text_server_font = on`：服务端给的 face 交给本 mod 的 GDI/atlas 渲染；该 face 没有的字形
+逐字回退到显示字体。设为 `off` 则用 `client_text_font`。`material_text_keep_fonts`（默认
+`Webdings, Wingdings`，逗号分隔、大小写不敏感）始终优先：命中时即使开关是 `off` 也保留服务端字体，
+并且仍由本 mod 渲染。
 
 `\t` 只有 `TABLIST` 和 `TABLIST_HEADERS` 才表示两列，那里客户端自己拆分并逐格定位；
 其余四种样式里 `\t` 展开成 `client_text_tab` 个空格，和 `DT_EXPANDTABS` 一致。

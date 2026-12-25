@@ -388,6 +388,13 @@ static const wchar_t* kTemplate =
     L"; auto = follow the client (recommended), on/off forces a shadow on text the\r\n"
     L"; client draws without one (dialog bodies, captions).\r\n"
     L"client_text_outline = auto\r\n"
+    L"; Object material text (SetObjectMaterialText) uses the server's fontface by\r\n"
+    L"; default (still rendered by this mod's GDI/atlas path). Off = use\r\n"
+    L"; client_text_font instead.\r\n"
+    L"material_text_server_font = on\r\n"
+    L"; Font faces that always keep the server font, even when the option above is\r\n"
+    L"; off. Comma separated, case-insensitive; empty means no exceptions.\r\n"
+    L"material_text_keep_fonts = Webdings, Wingdings\r\n"
 
     L"\r\n[overlay]\r\n"
     L"; endscene = draw at EndScene, so other overlays (omp-client's F9 window,\r\n"
@@ -728,6 +735,8 @@ void LoadConfig()
 
         g_cfg.clientTextBraces = ParseBool(IniGetStr(L"paths.client_text_braces", L"on"), true);
         g_cfg.clientTextBraceAlpha = ParseBool(IniGetStr(L"paths.client_text_brace_alpha", L"off"), false);
+        g_cfg.materialTextServerFont = ParseBool(IniGetStr(L"paths.material_text_server_font", L"on"), true);
+        g_cfg.materialTextKeepFonts = IniGetStr(L"paths.material_text_keep_fonts", L"Webdings, Wingdings");
 
         g_cfg.clientTextTab = IniGetInt(L"paths.client_text_tab", 4);
         if (g_cfg.clientTextTab < 1) g_cfg.clientTextTab = 1;
@@ -876,6 +885,8 @@ void LoadConfig()
                                  : L"off",
          g_cfg.clientTextFont, g_cfg.clientTextChatFont, (int)g_cfg.clientTextBraces, (int)g_cfg.clientTextBraceAlpha,
          g_cfg.clientTextTab, g_cfg.clientTextLine, g_cfg.clientTextOutline);
+    LogW(L"material text: server_font=%s, keep='%s'", g_cfg.materialTextServerFont ? L"on" : L"off",
+         g_cfg.materialTextKeepFonts.c_str());
     LogW(L"charset: %s = %u (%s), utf8_first=%d, detect=%d, redraw_ascii=%d", g_cfg.codePage ? L"forced" : L"auto", eff,
          CodePageName(eff).c_str(), (int)g_cfg.utf8First, (int)g_cfg.detect, (int)g_cfg.redrawAscii);
     // A std::wstring, not a fixed buffer: ParseIdList accepts mask 0..31 and the

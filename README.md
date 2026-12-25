@@ -127,6 +127,8 @@ client_text_brace_alpha = off
 client_text_tab = 4
 client_text_line = 1.05
 client_text_outline = auto
+material_text_server_font = on
+material_text_keep_fonts = Webdings, Wingdings
 
 [encoding]
 charset = auto
@@ -339,6 +341,13 @@ paints afterwards.
 
 Text that renders into a texture is drawn after the sprite batch closes, which is the only
 moment where the texture is still the target and the batch is not open.
+
+Object material text is the only client-text surface whose `fontface` comes from the server.
+`material_text_server_font = on` (default) feeds that face to this mod's GDI/atlas renderer and
+falls back per glyph to the display face when it has no glyph for a character. `off` uses
+`client_text_font`. `material_text_keep_fonts` (default `Webdings, Wingdings`, comma-separated,
+case-insensitive) always wins: those faces stay on the server font even with the switch off, and
+still go through our renderer.
 
 A tab only means two columns in `TABLIST` and `TABLIST_HEADERS`; there the client splits the
 line itself and draws every cell at its own position. In the other four styles a tab is

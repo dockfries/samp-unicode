@@ -45,6 +45,9 @@ static std::unordered_map<std::wstring, TexEntry> g_texCache;
 static std::unordered_map<std::wstring, int> g_widthCache;
 static size_t g_texBytes = 0;
 static IDirect3DDevice9* g_texDevice = nullptr;
+static constexpr int kMaxDynamicFontFaces = 32;
+static std::wstring g_dynamicFontFaces[kMaxDynamicFontFaces];
+static int g_dynamicFontFaceCount = 0;
 
 constexpr size_t kTexCacheBudget = 16u * 1024u * 1024u;   // total texture bytes
 constexpr int kMaxTexW = 4096;                            // one glyph run must fit
@@ -58,9 +61,26 @@ constexpr size_t kGlyphCacheEntries = 8192;   // can this face draw this char
 constexpr size_t kTexCacheEntries = 512;      // uploaded textures (bytes are capped above)
 
 // ---------------------------------------------------------------------------
+int FontFaceIdFor(const std::wstring& face)
+{
+    if (face.empty()) return -1;
+    for (int i = 0; i < g_dynamicFontFaceCount; i++) {
+        if (::_wcsicmp(g_dynamicFontFaces[i].c_str(), face.c_str()) == 0) return kFontFaceCount + i;
+    }
+    if (g_dynamicFontFaceCount >= kMaxDynamicFontFaces) return -1;
+    g_dynamicFontFaces[g_dynamicFontFaceCount] = face;
+    return kFontFaceCount + g_dynamicFontFaceCount++;
+}
+
 static const std::wstring& FaceOf(int fontId)
 {
-    if (fontId < 0 || fontId >= kFontFaceCount) fontId = kFontDefault;
+    if (fontId >= kFontFaceCount) {
+        const int i = fontId - kFontFaceCount;
+        if (i >= 0 && i < g_dynamicFontFaceCount) return g_dynamicFontFaces[i];
+        fontId = kFontDefault;
+    } else if (fontId < 0) {
+        fontId = kFontDefault;
+    }
     return g_fontFaces[fontId];
 }
 

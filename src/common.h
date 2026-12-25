@@ -148,6 +148,8 @@ struct Config {
                                           // dialog titles, buttons and the input boxes
     bool clientTextBraces = true;         // client_text_braces = on ({RRGGBB} in chat and dialogs)
     bool clientTextBraceAlpha = false;    // client_text_brace_alpha = off (our {RRGGBBAA} extension)
+    bool materialTextServerFont = true;   // material_text_server_font = on: object material text uses its fontface
+    std::wstring materialTextKeepFonts;   // material_text_keep_fonts: always keep these server faces
     int clientTextTab = 4;                // client_text_tab = 4 (spaces per tab)
     float clientTextLine = 1.05f;         // client_text_line = 1.05 (line spacing, in font heights)
     int clientTextOutline = -1;           // client_text_outline = auto (-1) | on | off
@@ -355,6 +357,9 @@ void SetTextureDevice(IDirect3DDevice9* dev);
 int MeasureTextWidth(const std::wstring& text, int pxHeight, int fontId);
 int TextureBuildCount();   // textures rasterised so far, for the frame log
 int MeasureLineHeight(int pxHeight, int fontId);
+// Register a caller-supplied face (object material text's server fontface) in the
+// glyph/atlas cache. Returns an id above kFontFaceCount, or -1 when unavailable.
+int FontFaceIdFor(const std::wstring& face);
 // Split a run into spans of one face each: characters the requested font has no
 // glyph for (CJK in a Latin display face) go to the fallback face.
 std::vector<TextSpan> SplitByFont(const std::wstring& s, int fontId);
