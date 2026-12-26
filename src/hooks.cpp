@@ -4029,12 +4029,21 @@ static void TakeOverClientText(int which, void* self, void* sprite, const char* 
         if (expanded.empty()) continue;
 
         const int group = ++s_group;
+        bool firstItem = true;
         std::vector<TextRun> runs =
             ParseColorRuns(expanded, colour, g_cfg.clientTextBraces, g_cfg.clientTextBraceAlpha);
         for (size_t ri = 0; ri < runs.size(); ri++) {
             if (runs[ri].text.empty()) continue;
-            DrawItem it;
-            it.text = runs[ri].text;
+            const int baseFontId = (g_fontIdOverride >= 0) ? g_fontIdOverride : g_cfg.clientTextFont;
+            std::vector<TextSpan> spans;
+            if (baseFontId >= kFontFaceCount) {
+                // A server fontface (object material text) may be a symbol face such as
+                // Webdings, which has no CJK fallback through GDI font linking. Split it
+                // exactly as the TextDraw path does so missing glyphs use the display face.
+                spans = SplitByFont(runs[ri].text, baseFontId);
+            } else {
+                spans.push_back(TextSpan{ runs[ri].text, baseFontId });
+            }
             // The client draws "[hh:mm:ss]" and then the message as a second call, positioning the
             // message with Arial's advance for the prefix. Our face is narrower than Arial, so the
             // prefix ends short of that position and a gap opens between the two - which is why the
@@ -4043,39 +4052,45 @@ static void TakeOverClientText(int which, void* self, void* sprite, const char* 
             // ("Connected toopen.mp"). Only a timestamp-shaped prefix gets joined.
             // The chat keeps the client's x per piece and shifts it by the accumulated difference
             // between this mod's advances and the client's; anything else uses its x as given.
-            it.x = ChatPiece()
-                       ? ChatOffsetX(t + (long)(line * lineH), (float)l, runs[ri].text, px, g_cfg.clientTextChatFont)
-                       : (float)l;
-            // The cell this renderer produces carries more space below the ink than the
-            // client's does, so a line centred by its cell sits low. Lift the ink a little.
-            const int inkLift = (px + 6) / 12;
-            it.y = (float)(t + yOff - inkLift) + (float)(line * lineH);
-            it.px = px;
-            it.fontId = (g_fontIdOverride >= 0) ? g_fontIdOverride : g_cfg.clientTextFont;
-            it.color = runs[ri].color;
-            // How many copies of the line the shadow has. The chat, the death window and
-            // every CFonts caller answer this through g_shadowCopies, because the client
-            // told them; what is left is the dialog text and the DXUT captions, and the
-            // client paints those with no shadow at all - "auto" therefore means none, and
-            // only an explicit client_text_outline = on gives them one.
-            const int copies =
-                (g_shadowCopies >= 0) ? g_shadowCopies : ((g_cfg.clientTextOutline == 1 && px >= 18) ? 4 : 0);
-            it.outlineSize = 0;
-            it.shadowCopies = copies;
-            it.color2 = ((DWORD)g_cfg.clientTextShadowAlpha << 24);
-            it.shadowSize = 0;
-            // The copies are the shadow. DrawOneItem's [font] fallback would add one more at
-            // (1,1) on top, which the client's four-copy cross does not have, so it is
-            // switched off for every line this mod draws itself.
-            it.shadowColor = 0u;
-            it.group = group;
-            it.scaleX = (g_hscaleOverride > 0.0f) ? g_hscaleOverride : 1.0f;
-            it.weight = (g_weightOverride > 0) ? (int)g_weightOverride : g_cfg.clientTextWeight;
-            if (ri == 0) {
-                it.align = align;
-                it.boxW = boxW;
+            const float startX = ChatPiece() ? ChatOffsetX(t + (long)(line * lineH), (float)l, runs[ri].text, px,
+                                                           g_cfg.clientTextChatFont)
+                                             : (float)l;
+            for (size_t spi = 0; spi < spans.size(); spi++) {
+                DrawItem it;
+                it.text = spans[spi].text;
+                it.x = startX;
+                // The cell this renderer produces carries more space below the ink than the
+                // client's does, so a line centred by its cell sits low. Lift the ink a little.
+                const int inkLift = (px + 6) / 12;
+                it.y = (float)(t + yOff - inkLift) + (float)(line * lineH);
+                it.px = px;
+                it.fontId = spans[spi].font;
+                it.color = runs[ri].color;
+                // How many copies of the line the shadow has. The chat, the death window and
+                // every CFonts caller answer this through g_shadowCopies, because the client
+                // told them; what is left is the dialog text and the DXUT captions, and the
+                // client paints those with no shadow at all - "auto" therefore means none, and
+                // only an explicit client_text_outline = on gives them one.
+                const int copies =
+                    (g_shadowCopies >= 0) ? g_shadowCopies : ((g_cfg.clientTextOutline == 1 && px >= 18) ? 4 : 0);
+                it.outlineSize = 0;
+                it.shadowCopies = copies;
+                it.color2 = ((DWORD)g_cfg.clientTextShadowAlpha << 24);
+                it.shadowSize = 0;
+                // The copies are the shadow. DrawOneItem's [font] fallback would add one more at
+                // (1,1) on top, which the client's four-copy cross does not have, so it is
+                // switched off for every line this mod draws itself.
+                it.shadowColor = 0u;
+                it.group = group;
+                it.scaleX = (g_hscaleOverride > 0.0f) ? g_hscaleOverride : 1.0f;
+                it.weight = (g_weightOverride > 0) ? (int)g_weightOverride : g_cfg.clientTextWeight;
+                if (firstItem) {
+                    it.align = align;
+                    it.boxW = boxW;
+                    firstItem = false;
+                }
+                items.push_back(it);
             }
-            items.push_back(it);
         }
     }
     if (items.empty()) return;
