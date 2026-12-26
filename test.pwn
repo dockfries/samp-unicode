@@ -39,6 +39,8 @@
 //   /tdbox             native box next to the box this mod draws
 //   /os <o> <s>        outline/shadow sweep: /os 1 1, /os 3 2, /os 0 0
 //   /box /box2 /box3   box geometry probes
+//   /umtext            two object material-text plates side by side: Arial left,
+//                      Webdings right (the server-font face probe)
 //   /lang /langgt      five languages on one page, and in GameText
 //   /chat /spam [ms]   chat stays the client's own text path (never hooked)
 //   /gta N             pure-ASCII GameText style N: the client's own arrows
@@ -483,6 +485,7 @@ public OnPlayerCommandText(playerid, cmdtext[])
     }
 
     if (!strcmp(cmdtext, "/utest", true))  return CTBuildScene(playerid);
+    if (!strcmp(cmdtext, "/umtext", true)) return CTMaterialFontTest(playerid);
     if (!strcmp(cmdtext, "/uplate", true)) return CTPlate(playerid);
     if (!strcmp(cmdtext, "/uclean", true)) return CTClean(playerid);
 
@@ -1139,12 +1142,54 @@ static gCTObject = INVALID_OBJECT_ID;
 static gCTVehicle = INVALID_VEHICLE_ID;
 static Text3D:gCTLabel;
 static bool:gCTLabelSet = false;
+static gCTFontArial = INVALID_OBJECT_ID;
+static gCTFontWebdings = INVALID_OBJECT_ID;
+
+static stock CTDestroyMaterialFontObjects()
+{
+    if (gCTFontArial != INVALID_OBJECT_ID) { DestroyObject(gCTFontArial); gCTFontArial = INVALID_OBJECT_ID; }
+    if (gCTFontWebdings != INVALID_OBJECT_ID) { DestroyObject(gCTFontWebdings); gCTFontWebdings = INVALID_OBJECT_ID; }
+}
+
+// /umtext: two otherwise identical plates at the same distance. The left one asks
+// for Arial, the right one for Webdings. With material_text_server_font = on, Arial
+// must draw normal Latin text, Webdings must draw its symbols, and characters a
+// face lacks (the CJK line) must fall back to the display face.
+static stock CTMaterialFontTest(playerid)
+{
+    new Float:x, Float:y, Float:z, Float:a;
+    GetPlayerPos(playerid, x, y, z);
+    GetPlayerFacingAngle(playerid, a);
+    CTDestroyMaterialFontObjects();
+
+    new Float:fx = 4.0 * floatsin(-a, degrees);
+    new Float:fy = 4.0 * floatcos(-a, degrees);
+    new Float:lx = -3.0 * floatcos(-a, degrees);
+    new Float:ly = 3.0 * floatsin(-a, degrees);
+
+    gCTFontArial = CreateObject(19482, x + fx + lx, y + fy + ly, z, 0.0, 0.0, 0.0);
+    SetObjectMaterialText(gCTFontArial,
+        "Arial\nObject material text\n\xC4\xE3\xBA\xC3\xA3\xAC\xCA\xC0\xBD\xE7\xA3\xA1",
+        0, OBJECT_MATERIAL_SIZE_256x128,
+        "Arial", 28, true, 0xFFFFFFFF, 0xFF000000,
+        OBJECT_MATERIAL_TEXT_ALIGN_CENTER);
+
+    gCTFontWebdings = CreateObject(19482, x + fx - lx, y + fy - ly, z, 0.0, 0.0, 0.0);
+    SetObjectMaterialText(gCTFontWebdings,
+        "Webdings\nObject material text\n\xC4\xE3\xBA\xC3\xA3\xAC\xCA\xC0\xBD\xE7\xA3\xA1",
+        0, OBJECT_MATERIAL_SIZE_256x128,
+        "Webdings", 28, true, 0xFFFFFFFF, 0xFF000000,
+        OBJECT_MATERIAL_TEXT_ALIGN_CENTER);
+
+    return SendNote(playerid, "material text: left Arial, right Webdings (/uclean)");
+}
 
 static stock CTBuildScene(playerid)
 {
     new Float:x, Float:y, Float:z, Float:a;
     GetPlayerPos(playerid, x, y, z);
     GetPlayerFacingAngle(playerid, a);
+    CTDestroyMaterialFontObjects();
 
     if (gCTObject != INVALID_OBJECT_ID) DestroyObject(gCTObject);
     // An object's material text is rendered into a texture by the client.
@@ -1210,6 +1255,7 @@ static stock CTClean(playerid)
     if (gCTObject != INVALID_OBJECT_ID) { DestroyObject(gCTObject); gCTObject = INVALID_OBJECT_ID; }
     if (gCTVehicle != INVALID_VEHICLE_ID) { DestroyVehicle(gCTVehicle); gCTVehicle = INVALID_VEHICLE_ID; }
     if (gCTLabelSet) { Delete3DTextLabel(gCTLabel); gCTLabelSet = false; }
+    CTDestroyMaterialFontObjects();
     return SendNote(playerid, "scene cleaned");
 }
 
