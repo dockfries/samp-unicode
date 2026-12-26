@@ -361,13 +361,30 @@ assinaturas ou fica intocada - o log informa o que foi encontrado e o que foi ig
 
 Três sintaxes diferentes estão em jogo e elas **não** são intercambiáveis.
 
-**Funções de scripting** (`TextDrawColor`, `TextDrawBoxColor`, `SendClientMessage`,
+**A maioria das funções de scripting** (`TextDrawColor`, `TextDrawBoxColor`, `SendClientMessage`,
 …) usam `0xRRGGBBAA` — vermelho, verde, azul e depois alfa, como documentado na
 [lista de cores do open.mp](https://open.mp/docs/scripting/resources/colorslist). Então
 `0xFF0000FF` é vermelho opaco, `0xFF000080` é vermelho semitransparente e `0xFF000000`
 é vermelho com alfa 0, ou seja, invisível. Escrever `0xAARRGGBB` aqui é o erro
 clássico: `0xFF000000` passa a parecer preto, e uma caixa com `0x8000FF00` some
 silenciosamente.
+
+**Os argumentos de cor de material são a exceção: usam `0xAARRGGBB` (ARGB).**
+A documentação oficial exige ARGB explicitamente em
+[SetObjectMaterial](https://open.mp/docs/scripting/functions/SetObjectMaterial),
+[SetPlayerObjectMaterial](https://open.mp/docs/scripting/functions/SetPlayerObjectMaterial),
+[SetObjectMaterialText](https://open.mp/docs/scripting/functions/SetObjectMaterialText),
+[SetPlayerObjectMaterialText](https://open.mp/docs/scripting/functions/SetPlayerObjectMaterialText)
+e [SetPlayerAttachedObject](https://open.mp/docs/scripting/functions/SetPlayerAttachedObject):
+
+- `SetObjectMaterial` / `SetPlayerObjectMaterial`: `materialColour`
+- `SetObjectMaterialText` / `SetPlayerObjectMaterialText`: `fontColour`, `backgroundColour`
+- `SetPlayerAttachedObject`: `materialColour1`, `materialColour2`
+
+Aqui o alfa é o byte **mais significativo**: `0xFF0000FF` é azul opaco, enquanto o mesmo
+valor é vermelho opaco nas funções RGBA comuns acima. A documentação avisa para usar
+ARGB nesses argumentos, e não a ordem RGBA usada em mensagens de cliente e funções
+semelhantes.
 
 **Dentro das strings de TextDraw e GameText** o cliente usa os slugs de cor do GameText,
 não números:
@@ -385,7 +402,7 @@ as texturas do próprio cliente; se não puderem ser lidas, cai para as setas Un
 acontece), `~k~~KEY~` uma tecla vinculada. Todos eles são interpretados
 do mesmo jeito que o cliente faz e depois desenhados pelo overlay.
 
-**Chat, diálogos e rótulos 3D** também são desenhados por este mod, e usam a sintaxe de
+**Chat, diálogos, rótulos 3D e texto de material de objeto** usam a sintaxe de
 embutimento de cor do próprio cliente: `{RRGGBB}` — seis dígitos hexadecimais, **sem alfa**,
 sem prefixo `0x`.
 
@@ -400,7 +417,7 @@ brace_colors = on
 ```
 
 ativa o parser como uma extensão e ainda aceita a forma de oito dígitos
-`{RRGGBBAA}` (mesma ordem de qualquer outra cor do SA-MP).
+`{RRGGBBAA}` (na ordem RGBA normal: vermelho, verde, azul e alfa).
 
 `[menu] color` é `RRGGBB` sem alfa — o overlay adiciona `FF` sozinho, então
 `color = FF8800` é laranja opaco.
@@ -463,8 +480,9 @@ aparecer. `debug.verbose = on` informa isso: `bg: valid=1` significa que a cópi
 
 - Um `TextDraw` vazio ou só com espaços não é desenhado de forma alguma — nem a caixa dele —
   então um servidor não pode usar "texto vazio com uma caixa" como máscara.
-- As cores na API de scripting são `0xRRGGBBAA`: `0x00000000` é invisível,
-  `0x000000AA` é preto a 67%.
+- As cores nas funções comuns da API de scripting são `0xRRGGBBAA`: `0x00000000` é invisível,
+  `0x000000AA` é preto a 67%. Os argumentos de materiais e de `SetPlayerAttachedObject`
+  acima usam a ordem ARGB.
 - `TextDrawTextSize` é o **canto** inferior direito da caixa para as fontes de texto e
   uma largura/altura para as fontes de sprite e de prévia; a origem da caixa fica 10 unidades
   acima e 5 à esquerda da posição de `TextDrawCreate`.

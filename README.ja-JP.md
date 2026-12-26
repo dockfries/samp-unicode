@@ -326,8 +326,22 @@ TextDraw、GameText、2 つのメニューフックは、**0.3.7-R1** と **0.3.
 
 3 つの異なる構文があり、これらは**互換ではありません**。
 
-**スクリプト関数**(`TextDrawColor`、`TextDrawBoxColor`、`SendClientMessage`、…)は `0xRRGGBBAA` を取ります。赤、緑、青、その後にアルファで、[open.mp の色一覧](https://open.mp/docs/scripting/resources/colorslist)に記載されているとおりです。
+**ほとんどのスクリプト関数**(`TextDrawColor`、`TextDrawBoxColor`、`SendClientMessage`、…)は `0xRRGGBBAA` を取ります。赤、緑、青、その後にアルファで、[open.mp の色一覧](https://open.mp/docs/scripting/resources/colorslist)に記載されているとおりです。
 したがって `0xFF0000FF` は不透明な赤、`0xFF000080` は半透明の赤、`0xFF000000` はアルファ 0 の赤、つまり見えません。ここで `0xAARRGGBB` と書くのが典型的な間違いです。`0xFF000000` が黒のように見え、`0x8000FF00` のボックスは黙って消えます。
+
+**マテリアルの色指定は例外で、`0xAARRGGBB`（ARGB）を取ります。** 公式ドキュメントは
+[SetObjectMaterial](https://open.mp/docs/scripting/functions/SetObjectMaterial)、
+[SetPlayerObjectMaterial](https://open.mp/docs/scripting/functions/SetPlayerObjectMaterial)、
+[SetObjectMaterialText](https://open.mp/docs/scripting/functions/SetObjectMaterialText)、
+[SetPlayerObjectMaterialText](https://open.mp/docs/scripting/functions/SetPlayerObjectMaterialText)、
+[SetPlayerAttachedObject](https://open.mp/docs/scripting/functions/SetPlayerAttachedObject)
+で ARGB を明記しています。
+
+- `SetObjectMaterial` / `SetPlayerObjectMaterial`: `materialColour`
+- `SetObjectMaterialText` / `SetPlayerObjectMaterialText`: `fontColour`、`backgroundColour`
+- `SetPlayerAttachedObject`: `materialColour1`、`materialColour2`
+
+ここではアルファが最上位バイトです。`0xFF0000FF` は不透明な**青**ですが、上の通常の RGBA 関数では同じ値が不透明な赤です。公式ドキュメントも、クライアントメッセージなどの RGBA 順ではなく、これらの引数には ARGB を使うよう明記しています。
 
 **TextDraw と GameText の文字列内**では、クライアントは数値ではなく GameText の色スラッグを使います。
 
@@ -340,7 +354,7 @@ TextDraw、GameText、2 つのメニューフックは、**0.3.7-R1** と **0.3.
 
 色以外のコード: `~n~` 改行、`~u~ ~d~ ~<~ ~>~` 灰色の矢印 (クライアント自身のテクスチャを使用、読めない場合のみ Unicode の矢印)、`~]~` **何も描画しません** (実機の GameText で確認済み。ドキュメントの星印は実機と異なります)、`~k~~KEY~` キーバインド。これらはすべてクライアントと同じ方法で解析され、その後オーバーレイによって描画されます。
 
-**チャット、ダイアログ、3D ラベル**はこの MOD では変更されませんが、参考までに、これらはクライアントの埋め込み構文 `{RRGGBB}` を使います。16 進 6 桁で、**アルファなし**、`0x` 接頭辞もありません。
+**チャット、ダイアログ、3D ラベル、オブジェクトのマテリアルテキスト**は、クライアントの埋め込み構文 `{RRGGBB}` を使います。16 進 6 桁で、**アルファなし**、`0x` 接頭辞もありません。
 
 `{...}` はクライアントの TextDraw や GameText の構文の一部では**ありません**。open.mp は色の埋め込みが「textdraw では動作しない」と明言しているため、標準のクライアントは波かっこを書かれたとおりに描画します。
 この MOD は既定でそれに従います。`{FF0000}` を含む TextDraw は、クライアントとまったく同じくリテラルなテキストとして表示されます。次のように設定すると
@@ -350,7 +364,7 @@ TextDraw、GameText、2 つのメニューフックは、**0.3.7-R1** と **0.3.
 brace_colors = on
 ```
 
-パーサーが拡張として有効になり、さらに 8 桁の `{RRGGBBAA}` 形式(他のすべての SA-MP の色と同じ順序)も受け付けます。
+パーサーが拡張として有効になり、さらに 8 桁の `{RRGGBBAA}` 形式(通常の RGBA の順序)も受け付けます。
 
 `[menu] color` はアルファなしの `RRGGBB` です。オーバーレイが `FF` を自分で付けるため、`color = FF8800` は不透明なオレンジになります。
 
@@ -395,7 +409,7 @@ brace_colors = on
 これはフォント配置の性質で、パーサーの機能ではありません。**本 MOD は意図的に再現しません**: サーバーが送った文字をそのまま描くので、`[` はどのフェイスでも `[` です。再現すると、読める句読点をわざと別の句読点に変えることになります（`(A)` が `<A>` になる）。`~]~` は別の話で、そのコードは何も描きません。
 
 - 空の、または空白だけの `TextDraw` はまったく描画されません。ボックスすら描画されないため、サーバーは「ボックス付きの空テキスト」をマスクとして使えません。
-- スクリプト API の色は `0xRRGGBBAA` です。`0x00000000` は見えず、`0x000000AA` は 67% の黒です。
+- 通常のスクリプト API の色は `0xRRGGBBAA` です。`0x00000000` は見えず、`0x000000AA` は 67% の黒です。マテリアルとアタッチメントの引数は上記のとおり ARGB 順です。
 - `TextDrawTextSize` は、テキストフォントではボックスの右下の**角**、スプライトとプレビューのフォントでは幅/高さです。ボックスの原点は `TextDrawCreate` の位置から上に 10、左に 5 ユニットの地点です。
 
 ## 制限事項

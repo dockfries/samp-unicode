@@ -505,13 +505,30 @@ Two exceptions, both deliberate:
 
 Three different syntaxes are in play and they are **not** interchangeable.
 
-**Scripting functions** (`TextDrawColor`, `TextDrawBoxColor`, `SendClientMessage`,
+**Most scripting functions** (`TextDrawColor`, `TextDrawBoxColor`, `SendClientMessage`,
 …) take `0xRRGGBBAA` — red, green, blue, then alpha, as documented in the
 [open.mp colour list](https://open.mp/docs/scripting/resources/colorslist). So
 `0xFF0000FF` is opaque red, `0xFF000080` is half-transparent red and `0xFF000000`
 is red with alpha 0, i.e. invisible. Writing `0xAARRGGBB` here is the classic
 mistake: `0xFF000000` then looks like black, and a box with `0x8000FF00` silently
 disappears.
+
+**Material colour arguments are the exception: they take `0xAARRGGBB` (ARGB).**
+The official documentation explicitly requires ARGB for
+[SetObjectMaterial](https://open.mp/docs/scripting/functions/SetObjectMaterial),
+[SetPlayerObjectMaterial](https://open.mp/docs/scripting/functions/SetPlayerObjectMaterial),
+[SetObjectMaterialText](https://open.mp/docs/scripting/functions/SetObjectMaterialText),
+[SetPlayerObjectMaterialText](https://open.mp/docs/scripting/functions/SetPlayerObjectMaterialText)
+and [SetPlayerAttachedObject](https://open.mp/docs/scripting/functions/SetPlayerAttachedObject):
+
+- `SetObjectMaterial` / `SetPlayerObjectMaterial`: `materialColour`
+- `SetObjectMaterialText` / `SetPlayerObjectMaterialText`: `fontColour`, `backgroundColour`
+- `SetPlayerAttachedObject`: `materialColour1`, `materialColour2`
+
+Here alpha is the **high** byte: `0xFF0000FF` is opaque blue, whereas the same value
+is opaque red in the ordinary RGBA functions above. The documentation specifically
+warns to use ARGB for these arguments rather than the RGBA order used by client
+messages and similar functions.
 
 **Inside TextDraw and GameText strings** the client uses the GameText colour
 slugs, not numbers:
@@ -572,8 +589,8 @@ the characters between tildes and, above 24, replaces the whole TextDraw with
 `Error: unmatched tilde`. That check runs in samp.dll when the string is set, before
 this mod sees it, so a long string arrives already replaced - nothing to reproduce.
 
-**Chat, dialogs and 3D labels** are not touched by this mod, but for reference they
-use the client's embedding syntax `{RRGGBB}` — six hex digits, **no alpha**, no
+**Chat, dialogs, 3D labels and object material text** use the client's embedding
+syntax `{RRGGBB}` — six hex digits, **no alpha**, no
 `0x` prefix.
 The eight-digit `{RRGGBBAA}` form is this mod's extension and is **off by default**:
 it is parsed only when `[paths] client_text_brace_alpha = on`; otherwise it is drawn
@@ -590,7 +607,7 @@ brace_colors = on
 ```
 
 turns the parser on as an extension and additionally accepts the eight-digit
-`{RRGGBBAA}` form (same order as every other SA-MP colour).
+`{RRGGBBAA}` form (the normal RGBA order).
 
 `[menu] color` is `RRGGBB` without alpha — the overlay adds `FF` itself, so
 `color = FF8800` is opaque orange.
@@ -693,8 +710,9 @@ nothing at all, see the code table above.
 
 - An empty or whitespace-only `TextDraw` is not drawn at all — not even its box —
   so a server cannot use "empty text with a box" as a mask.
-- Colours in the scripting API are `0xRRGGBBAA`: `0x00000000` is invisible,
-  `0x000000AA` is black at 67%.
+- Ordinary scripting API colours are `0xRRGGBBAA`: `0x00000000` is invisible,
+  `0x000000AA` is black at 67%. The material and attachment arguments listed
+  above use the ARGB order instead.
 - `TextDrawTextSize` is the box's bottom-right **corner** for the text fonts and
   a width/height for the sprite and preview fonts; the box origin is 10 units up
   and 5 to the left of the `TextDrawCreate` position.

@@ -367,13 +367,30 @@ TextDraw, GameText и оба перехвата меню были провере
 
 Здесь используются три разных синтаксиса, и они **не** взаимозаменяемы.
 
-**Скриптовые функции** (`TextDrawColor`, `TextDrawBoxColor`, `SendClientMessage`, …)
+**Большинство скриптовых функций** (`TextDrawColor`, `TextDrawBoxColor`, `SendClientMessage`, …)
 принимают `0xRRGGBBAA` — красный, зелёный, синий, затем альфа, как описано в
 [списке цветов open.mp](https://open.mp/docs/scripting/resources/colorslist). То есть
 `0xFF0000FF` — непрозрачный красный, `0xFF000080` — полупрозрачный красный, а
 `0xFF000000` — красный с альфой 0, то есть невидимый. Записать здесь `0xAARRGGBB` —
 классическая ошибка: `0xFF000000` тогда выглядит как чёрный, а бокс с `0x8000FF00` молча
 исчезает.
+
+**Аргументы цвета материалов — исключение: они принимают `0xAARRGGBB` (ARGB).**
+Официальная документация прямо требует ARGB для
+[SetObjectMaterial](https://open.mp/docs/scripting/functions/SetObjectMaterial),
+[SetPlayerObjectMaterial](https://open.mp/docs/scripting/functions/SetPlayerObjectMaterial),
+[SetObjectMaterialText](https://open.mp/docs/scripting/functions/SetObjectMaterialText),
+[SetPlayerObjectMaterialText](https://open.mp/docs/scripting/functions/SetPlayerObjectMaterialText)
+и [SetPlayerAttachedObject](https://open.mp/docs/scripting/functions/SetPlayerAttachedObject):
+
+- `SetObjectMaterial` / `SetPlayerObjectMaterial`: `materialColour`
+- `SetObjectMaterialText` / `SetPlayerObjectMaterialText`: `fontColour`, `backgroundColour`
+- `SetPlayerAttachedObject`: `materialColour1`, `materialColour2`
+
+Здесь альфа находится в старшем байте: `0xFF0000FF` — непрозрачный **синий**, тогда как
+в обычных RGBA-функциях выше это значение задаёт непрозрачный красный. Документация
+отдельно предупреждает: для этих аргументов нужен ARGB, а не порядок RGBA, как в
+клиентских сообщениях и подобных функциях.
 
 **Внутри строк TextDraw и GameText** клиент использует цветовые коды GameText, а не числа:
 
@@ -390,7 +407,7 @@ TextDraw, GameText и оба перехвата меню были провере
 не появляется), `~k~~KEY~` — привязка клавиши. Все они разбираются так же, как
 это делает клиент, а затем рисуются оверлеем.
 
-**Чат, диалоги и 3D-метки** этот мод не затрагивает, но для справки: они используют
+**Чат, диалоги, 3D-метки и текст материала объекта** используют
 синтаксис встраивания клиента `{RRGGBB}` — шесть шестнадцатеричных цифр, **без альфы**,
 без префикса `0x`.
 
@@ -405,7 +422,7 @@ brace_colors = on
 ```
 
 включает парсер как расширение и дополнительно принимает восьмизначную форму `{RRGGBBAA}`
-(тот же порядок, что и у любого другого цвета SA-MP).
+(обычный порядок RGBA: красный, зелёный, синий, затем альфа).
 
 `[menu] color` задаётся в формате `RRGGBB` без альфы — оверлей сам добавляет `FF`, поэтому
 `color = FF8800` — непрозрачный оранжевый.
@@ -469,8 +486,9 @@ brace_colors = on
 
 - Пустой `TextDraw` или состоящий из одних пробелов не рисуется вообще — даже его бокс, —
   поэтому сервер не может использовать «пустой текст с боксом» как маску.
-- Цвета в скриптовом API — `0xRRGGBBAA`: `0x00000000` невидим, `0x000000AA` — чёрный
-  с непрозрачностью 67%.
+- Цвета в обычных функциях скриптового API — `0xRRGGBBAA`: `0x00000000` невидим,
+  `0x000000AA` — чёрный с непрозрачностью 67%. Аргументы материалов и
+  `SetPlayerAttachedObject` выше используют порядок ARGB.
 - `TextDrawTextSize` — это **правый нижний угол** бокса для текстовых шрифтов и
   ширина/высота для шрифтов спрайтов и предпросмотра; начало бокса находится на 10 единиц
   выше и на 5 левее позиции `TextDrawCreate`.

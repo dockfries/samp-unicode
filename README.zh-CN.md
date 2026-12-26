@@ -5,7 +5,7 @@
 一个 SA-MP 的**客户端 mod**（`.asi`）：用系统里的 Unicode 字体重画**客户端所有的文字** ——
 `TextDraw`、`GameText`、原生 `Menu`，以及客户端自己用 `ID3DXFont` 画的全部界面文字：
 聊天框和聊天行、六种对话框、TAB 记分板、3D 文字标签、玩家名牌、聊天气泡、死亡面板、
-物体材质文字、车牌。服务器发 GBK、Big5、Shift-JIS、EUC-KR、西里尔或 UTF-8，玩家看到的
+物体材质文本、车牌。服务器发 GBK、Big5、Shift-JIS、EUC-KR、西里尔或 UTF-8，玩家看到的
 都是正常的字，不是乱码。
 
 "全部"是字面意思：字节由本 mod 解码一次，再交给有字形的字体去画，客户端自己那套
@@ -241,7 +241,7 @@ GTA 的固定点阵字体。TextDraw 保留游戏自己的布局、计时和可�
 ### 客户端文本
 
 客户端用自己的 `ID3DXFont` 画界面文字，字符串是单字节的：聊天、计分板、各种对话框、3D 标签、名牌、
-聊天气泡、死亡面板、对象材质文字、车牌，每一处都会丢掉 ANSI 代码页表示不了的字符。
+聊天气泡、死亡面板、物体材质文本、车牌，每一处都会丢掉 ANSI 代码页表示不了的字符。
 `[paths] client_text = draw` 把这些绘制接管过来，用本 mod 的字体重新画，服务器里的中文聊天、
 玩家名、对话框和招牌就能按原样显示。
 
@@ -254,7 +254,7 @@ GTA 的固定点阵字体。TextDraw 保留游戏自己的布局、计时和可�
 | 对话框正文（再画一次，压在面板填充之上） | `CDialog::Draw` |
 | 出生点按钮、服务器对话框、下载窗口列表 | `CDXUTDialog::OnRender` 的直接调用点 |
 | 死亡面板名字 | 字体层，凭调用形态判断 |
-| 对象材质文字、车牌 | 字体层与 wrapper，画进纹理里 |
+| 物体材质文本、车牌 | 字体层与 wrapper，画进纹理里 |
 
 **没有任何一处写死某个版本的地址**：三个签名在 `.text` 里匹配；wrapper 的 vtable 是**搜索**出来的
 （`.rdata` 里 18 槽、槽 14 指向带客户端自己的 `cmp eax, 0x186A0` 长度守卫的函数），所以 0.3.7 上的
@@ -265,7 +265,7 @@ GTA 的固定点阵字体。TextDraw 保留游戏自己的布局、计时和可�
 
 画进纹理的文字在 sprite 批次关闭之后才画 —— 那是纹理仍是渲染目标、批次又已关闭的唯一时刻。
 
-对象材质文字是服务端可以指定 `fontface` 的唯一客户端文字表面。默认
+物体材质文本是服务端可以指定 `fontface` 的唯一客户端文字表面。默认
 `material_text_server_font = on`：服务端给的 face 交给本 mod 的 GDI/atlas 渲染；该 face 没有的字形
 逐字回退到显示字体。设为 `off` 则用 `client_text_font`。`material_text_keep_fonts`（默认
 `Webdings, Wingdings`，逗号分隔、大小写不敏感）始终优先：命中时即使开关是 `off` 也保留服务端字体，
@@ -364,12 +364,27 @@ mod 靠**字节签名**识别构建，不读版本号、也不依赖硬编码地
 
 这里其实有**三种**写法，互不通用。
 
-**脚本函数参数**（`TextDrawColor`、`TextDrawBoxColor`、`SendClientMessage` ……）是
+**大多数脚本函数参数**（`TextDrawColor`、`TextDrawBoxColor`、`SendClientMessage` ……）是
 `0xRRGGBBAA`——红、绿、蓝，最后才是 alpha，见
 [open.mp 颜色列表](https://open.mp/zh-CN/docs/scripting/resources/colorslist)。
 所以 `0xFF0000FF` 是不透明的红，`0xFF000080` 是半透明红，`0xFF000000` 是 alpha 为 0
 的红色 —— 也就是看不见。按 `0xAARRGGBB` 写是最常见的坑：`0xFF000000` 看着像黑色，
 而 `0x8000FF00` 的盒子会直接消失。
+
+**材质相关参数是例外，用的是 `0xAARRGGBB`（ARGB）。** 官方文档在
+[SetObjectMaterial](https://open.mp/docs/scripting/functions/SetObjectMaterial)、
+[SetPlayerObjectMaterial](https://open.mp/docs/scripting/functions/SetPlayerObjectMaterial)、
+[SetObjectMaterialText](https://open.mp/docs/scripting/functions/SetObjectMaterialText)、
+[SetPlayerObjectMaterialText](https://open.mp/docs/scripting/functions/SetPlayerObjectMaterialText) 和
+[SetPlayerAttachedObject](https://open.mp/docs/scripting/functions/SetPlayerAttachedObject)
+里明确要求 ARGB：
+
+- `SetObjectMaterial` / `SetPlayerObjectMaterial`：`materialColour`
+- `SetObjectMaterialText` / `SetPlayerObjectMaterialText`：`fontColour`、`backgroundColour`
+- `SetPlayerAttachedObject`：`materialColour1`、`materialColour2`
+
+这里 alpha 在最高位：`0xFF0000FF` 是不透明的**蓝色**；同样的值交给上面的普通 RGBA 参数才是红色。
+官方文档也专门提醒，这些参数 **必须用 ARGB，不能照搬客户端消息等地方的 RGBA**。
 
 **TextDraw / GameText 字符串内部**用的是 GameText 的颜色代号，不是数字：
 
@@ -384,7 +399,7 @@ mod 靠**字节签名**识别构建，不读版本号、也不依赖硬编码地
 `~]~` **什么都不画**（原版实机截图确认；文档写的星号与实机不符）、`~k~~按键~` 键位提示。
 这些和客户端一样解析，然后由覆盖层绘制。
 
-**聊天、对话框、3D 标签**不在本 mod 范围内，但顺带一提：它们用客户端的嵌入语法
+**聊天、对话框、3D 标签和物体材质文本**使用客户端的嵌入语法
 `{RRGGBB}`——六位十六进制、**没有 alpha**、没有 `0x` 前缀。
 八位 `{RRGGBBAA}` 是本 mod 的扩展，**默认关闭**：只有把
 `[paths] client_text_brace_alpha = on` 打开后才解析，否则和原版一样按字面显示。
@@ -399,7 +414,7 @@ mod 靠**字节签名**识别构建，不读版本号、也不依赖硬编码地
 brace_colors = on
 ```
 
-打开后才会解析，并额外接受八位的 `{RRGGBBAA}`（顺序与其它 SA-MP 颜色一致）。
+打开后才会解析，并额外接受八位的 `{RRGGBBAA}`（按普通 RGBA 颜色的顺序）。
 
 `[menu] color` 是 `RRGGBB`（无 alpha）—— 覆盖层自己补 `FF`，所以 `color = FF8800`
 就是不透明白橙色。
@@ -451,7 +466,8 @@ brace_colors = on
 
 - 空文本或纯空格的 `TextDraw` **完全不会被绘制**，连盒子都不画 —— 服务器不能拿“空文本
   加盒子”当遮罩用。
-- 脚本 API 的颜色是 `0xRRGGBBAA`：`0x00000000` 是全透明，`0x000000AA` 是 67% 的黑。
+- 普通脚本 API 的颜色是 `0xRRGGBBAA`：`0x00000000` 是全透明，`0x000000AA` 是 67% 的黑。
+  材质与 `SetPlayerAttachedObject` 的参数则用上面的 ARGB 顺序。
 - 文字字体的 `TextDrawTextSize` 是盒子的**右下角坐标**，精灵和预览字体则是宽/高；盒子原点
   比 `TextDrawCreate` 的位置上移 10、左移 5。
 
