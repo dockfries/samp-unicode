@@ -1167,14 +1167,20 @@ static stock CTMaterialFontTest(playerid)
     new Float:lx = -3.0 * floatcos(-a, degrees);
     new Float:ly = 3.0 * floatsin(-a, degrees);
 
-    gCTFontArial = CreateObject(19482, x + fx + lx, y + fy + ly, z, 0.0, 0.0, 0.0);
+    // Plane008's face points along local +X. Turn each plate about Z so that its
+    // face, not just its edge, points straight at the player.
+    new Float:ax = x + fx + lx;
+    new Float:ay = y + fy + ly;
+    new Float:wx = x + fx - lx;
+    new Float:wy = y + fy - ly;
+    gCTFontArial = CreateObject(19482, ax, ay, z, 0.0, 0.0, atan2(y - ay, x - ax));
     SetObjectMaterialText(gCTFontArial,
         "Arial\nObject material text\n\xC4\xE3\xBA\xC3\xA3\xAC\xCA\xC0\xBD\xE7\xA3\xA1",
         0, OBJECT_MATERIAL_SIZE_256x128,
         "Arial", 28, true, 0xFFFFFFFF, 0xFF000000,
         OBJECT_MATERIAL_TEXT_ALIGN_CENTER);
 
-    gCTFontWebdings = CreateObject(19482, x + fx - lx, y + fy - ly, z, 0.0, 0.0, 0.0);
+    gCTFontWebdings = CreateObject(19482, wx, wy, z, 0.0, 0.0, atan2(y - wy, x - wx));
     SetObjectMaterialText(gCTFontWebdings,
         "Webdings\nObject material text\n\xC4\xE3\xBA\xC3\xA3\xAC\xCA\xC0\xBD\xE7\xA3\xA1",
         0, OBJECT_MATERIAL_SIZE_256x128,
